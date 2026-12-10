@@ -1,7 +1,8 @@
 # Builds the Nour OS ISO, boots it in a virtual machine to take screenshots of the running
 # system (Arabic and English), and publishes everything as a GitHub Release.
 #
-#   - push a tag such as v0.4.0  -> release "v0.4.0"
+#   - push a tag such as v0.5.0  -> release "v0.5.0"
+#   - push a commit whose message contains [iso] -> release "v<version in ai-core/pyproject.toml>"
 #   - run it by hand (Actions tab -> build-iso -> Run workflow) -> pre-release "nightly-<run>"
 #
 # GitHub limits release files to 2 GiB, so the ISO is published in parts with instructions
@@ -11,6 +12,7 @@ name: build-iso
 on:
   push:
     tags: ["v*"]
+    branches: ["**"]
   workflow_dispatch:
     inputs:
       local_model:
@@ -41,6 +43,8 @@ jobs:
 
   iso:
     needs: test
+    # Branch pushes run only the tests unless the commit asks for an ISO.
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[iso]')
     runs-on: ubuntu-latest
     timeout-minutes: 330
     env:
@@ -61,6 +65,11 @@ jobs:
           if [ "${GITHUB_REF_TYPE}" = tag ]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
             echo "name=nour-os-${GITHUB_REF_NAME#v}-amd64" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          elif [ "${GITHUB_EVENT_NAME}" = push ]; then
+            v=$(sed -n 's/^version = "\(.*\)"/\1/p' ai-core/pyproject.toml)
+            echo "tag=v$v" >> "$GITHUB_OUTPUT"
+            echo "name=nour-os-$v-amd64" >> "$GITHUB_OUTPUT"
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
           else
             echo "tag=nightly-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
