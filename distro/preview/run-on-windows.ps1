@@ -3,7 +3,7 @@
 
   Run in PowerShell (no administrator needed unless VirtualBox must be installed):
     powershell -ExecutionPolicy Bypass -File run-on-windows.ps1
-  Options: -Tag v0.5.0  -Folder "$HOME\Documents\Nour"  -MemoryMB 8192  -Cpus 4
+  Options: -Tag v0.5.0  -Folder "D:\Nour"  -MemoryMB 8192  -Cpus 4
 #>
 param(
   [string]$Tag = "",
@@ -27,7 +27,10 @@ function Say($msg) { Write-Host $msg -ForegroundColor Cyan }
 # ---------------------------------------------------------------- requirements
 $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 if ($ramGB -lt 12) { Say "Warning: $ramGB GB RAM; 16 GB recommended." ; $MemoryMB = [math]::Min($MemoryMB, 4096) }
+$Folder = [IO.Path]::GetFullPath($Folder)   # normalizes "D:\Nour\." from the EXE
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
+$Folder = (Resolve-Path $Folder).Path
+Say "Folder: $Folder"
 $freeGB = [math]::Round((Get-PSDrive ((Resolve-Path $Folder).Drive.Name)).Free / 1GB)
 if ($freeGB -lt 50) { throw "Need about 50 GB free on the drive of $Folder (free: $freeGB GB)" }
 
@@ -106,7 +109,7 @@ try {
 $exists = (& $VBox list vms) -match [regex]::Escape("`"$VmName`"")
 if (-not $exists) {
   Say "Creating VM '$VmName'"
-  & $VBox createvm --name $VmName --ostype Debian_64 --register | Out-Null
+  & $VBox createvm --name $VmName --ostype Debian_64 --basefolder (Join-Path $Folder "VM") --register | Out-Null
   & $VBox modifyvm $VmName --memory $MemoryMB --cpus $Cpus --firmware efi --graphicscontroller vmsvga --vram 128 `
       --nic1 nat --mouse usbtablet --clipboard-mode bidirectional --ioapic on | Out-Null
   $vmDir = Split-Path ((& $VBox showvminfo $VmName --machinereadable | Select-String '^CfgFile=').ToString().Split('"')[1])
