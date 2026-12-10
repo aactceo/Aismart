@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Nour home screen
+Name[ar]=شاشة نور الرئيسية
+Exec=nour-hub
+Icon=nour
+X-KDE-autostart-phase=2

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Nour
+Name[ar]=نور
+GenericName=Assistant, archive and office
+GenericName[ar]=المساعد والأرشيف والمكتب
+Comment=Ask, find your documents, and write letters and reports
+Comment[ar]=اسأل، وابحث في مستنداتك، واكتب الخطابات والتقارير
+Exec=nour-hub
+Icon=nour
+Terminal=false
+Categories=Office;Utility;
+Keywords=assistant;ai;archive;search;office;مساعد;أرشيف;بحث;خطاب;
+StartupWMClass=nour-hub
+X-KDE-Shortcuts=Meta+N

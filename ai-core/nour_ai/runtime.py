@@ -25,7 +25,11 @@ def build_providers(cfg: config.Config):
 
 
 def build_router(cfg: config.Config, is_online: Callable[[], bool] | None = None) -> Router:
-    local, cloud = build_providers(cfg)
+    """Router for user programs (CLI, Nour Hub). A cloud provider whose key the user holds is called
+    directly; otherwise the request goes through the system service, which holds the keys."""
+    from .providers.daemon import DaemonCloudProvider
+    local, direct = build_providers(cfg)
+    cloud = [p if p.available() else DaemonCloudProvider(p.name, cfg.api_listen) for p in direct]
     return Router(cfg.mode, local, cloud, is_online or (lambda: connectivity.is_online(cfg.connectivity_hosts)))
 
 

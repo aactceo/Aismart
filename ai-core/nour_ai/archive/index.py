@@ -246,6 +246,12 @@ class Archive:
                 break
         return hits
 
+    def recent(self, limit: int = 8) -> list[SearchHit]:
+        rows = self.db.execute(
+            "SELECT d.path, d.category, d.summary, d.mtime, COALESCE(c.text, '') FROM docs d "
+            "LEFT JOIN chunks c ON c.doc_id = d.id AND c.ord = 0 ORDER BY d.mtime DESC LIMIT ?", (limit,))
+        return [SearchHit(p, 0.0, (t or "")[:200], cat, summ, m) for p, cat, summ, m, t in rows]
+
     def stats(self) -> dict:
         q = lambda sql: self.db.execute(sql).fetchone()[0]
         cats = dict(self.db.execute("SELECT COALESCE(category, 'غير مصنف'), COUNT(*) FROM docs GROUP BY 1").fetchall())

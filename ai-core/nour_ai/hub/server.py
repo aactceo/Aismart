@@ -1,0 +1,279 @@
+"""Per-user local server behind the Nour Hub window.
+
+Runs as the logged-in user (so it can read their documents) and listens on 127.0.0.1 only.
+Other users on the same machine can reach that port too, so every request must carry a random
+per-session secret: the window opens /?t=<secret>, the server answers with an HttpOnly cookie,
+and every API call is checked against it. The Host header is checked against DNS rebinding."""
+from __future__ import annotations
+
+import hmac
+import json
+import logging
+import mimetypes
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+import tomllib
+import urllib.error
+import urllib.request
+from dataclasses import asdict
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from .. import __version__, config
+from ..office import assistant
+
+log = logging.getLogger("nour.hub")
+STATIC = Path(__file__).parent / "static"
+COOKIE = "nour_hub"
+MAX_BODY = 1_000_000
+
+
+class Hub:
+    """The application behind the API: everything is injectable for tests."""
+
+    def __init__(self, cfg: config.Config, archive, router, profile_path: Path = assistant.PROFILE,
+                 daemon_url: str | None = None, opener=None, out_dir: Path | None = None):
+        self.cfg = cfg
+        self.archive = archive
+        self.router = router
+        self.profile_path = profile_path
+        self.daemon = daemon_url or f"http://{cfg.api_listen}"
+        self.opener = opener or self._xdg_open
+        self.out_dir = out_dir
+        self.lock = threading.Lock()  # one archive operation at a time
+        self.created: set[str] = set()
+
+    # ----- system service
+    def _daemon(self, path: str, body: dict | None = None, timeout: float = 600) -> dict:
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.daemon + path, data=data, method="POST" if data else "GET",
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            try:
+                return json.loads(e.read()) | {"_status": e.code}
+            except ValueError:
+                return {"error": f"HTTP {e.code}", "_status": e.code}
+        except (urllib.error.URLError, OSError):
+            return {"error": "service_unavailable", "_status": 503}
+
+    # ----- API
+    def status(self) -> dict:
+        svc = self._daemon("/status", timeout=3)
+        upd = self._daemon("/updates", timeout=3)
+        with self.lock:
+            stats = self.archive.stats()
+        return {"version": __version__, "service": svc, "updates": upd, "archive": stats,
+                "profile": self.profile(), "mode": self.cfg.mode}
+
+    def chat(self, body: dict) -> dict:
+        msgs = body.get("messages")
+        if not isinstance(msgs, list) or not msgs:
+            return {"error": "messages required", "_status": 400}
+        msgs = [{"role": m.get("role"), "content": str(m.get("content", ""))} for m in msgs[-20:]
+                if m.get("role") in ("user", "assistant")]
+        return self._daemon("/ask", {"messages": msgs, "private": bool(body.get("private")),
+                                     "provider": body.get("provider")})
+
+    def _hit(self, h) -> dict:
+        d = asdict(h)
+        d["name"] = Path(h.path).name
+        return d
+
+    def search(self, body: dict) -> dict:
+        q = str(body.get("query", "")).strip()
+        if not q:
+            return {"results": []}
+        with self.lock:
+            hits = self.archive.search(q, limit=int(body.get("limit", 20)), category=body.get("category") or None)
+        return {"results": [self._hit(h) for h in hits]}
+
+    def recent(self) -> dict:
+        with self.lock:
+            return {"results": [self._hit(h) for h in self.archive.recent(8)]}
+
+    def archive_ask(self, body: dict) -> dict:
+        from ..archive.ai import answer
+        q = str(body.get("question", "")).strip()
+        if not q:
+            return {"error": "question required", "_status": 400}
+        cloud = body.get("provider")
+        with self.lock:
+            return answer(q, self.archive, self.router, private=not cloud, provider=cloud)
+
+    def scan(self) -> dict:
+        folders = [Path(f) for f in self.cfg.archive_folders]
+        with self.lock:
+            r = self.archive.scan(folders, classify_limit=0)
+        return {"added": r.added, "updated": r.updated, "removed": r.removed, "failed": len(r.failed)}
+
+    def office(self, body: dict) -> dict:
+        req = str(body.get("request", "")).strip()
+        if not req:
+            return {"error": "request required", "_status": 400}
+        try:
+            res = assistant.create(req, self.router, self.out_dir, body.get("format", "native"),
+                                   private=bool(body.get("private")), provider=body.get("provider"))
+        except (assistant.OfficeError, ValueError, OSError) as e:
+            return {"error": str(e), "_status": 422}
+        self.created.add(res["path"])
+        return res
+
+    def profile(self) -> dict:
+        try:
+            with self.profile_path.open("rb") as fh:
+                return tomllib.load(fh).get("profile", {})
+        except (OSError, tomllib.TOMLDecodeError):
+            return {}
+
+    def save_profile(self, body: dict) -> dict:
+        fields = ("name", "job_title", "organization", "phone", "email")
+        prof = {k: str(body.get(k, "")).strip()[:200] for k in fields}
+        lines = ["[profile]"] + [f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in prof.items()]
+        self.profile_path.parent.mkdir(parents=True, exist_ok=True)
+        self.profile_path.write_text("\n".join(lines) + "\n")
+        return {"profile": prof}
+
+    def check_updates(self) -> dict:
+        return self._daemon("/updates/check", {}, timeout=300)
+
+    def install_updates(self) -> dict:
+        if not shutil.which("pkexec"):
+            return {"error": "pkexec not available", "_status": 501}
+        # pkexec shows the system's password prompt; the install runs as root only after approval.
+        subprocess.Popen(["pkexec", "/usr/local/bin/nour", "updates", "install"])
+        return {"started": True}
+
+    def open_path(self, body: dict) -> dict:
+        p = Path(str(body.get("path", ""))).expanduser()
+        try:
+            p = p.resolve(strict=True)
+        except OSError:
+            return {"error": "not found", "_status": 404}
+        allowed = str(p) in self.created
+        if not allowed:
+            with self.lock:
+                allowed = self.archive.db.execute("SELECT 1 FROM docs WHERE path = ?", (str(p),)).fetchone() is not None
+        if not allowed:  # only documents the archive or the assistant know about
+            return {"error": "not allowed", "_status": 403}
+        target = p.parent if body.get("folder") else p
+        self.opener(target)
+        return {"opened": str(target)}
+
+    @staticmethod
+    def _xdg_open(path: Path) -> None:
+        if shutil.which("xdg-open"):
+            subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+ROUTES = {
+    ("GET", "/api/status"): lambda hub, body: hub.status(),
+    ("GET", "/api/archive/recent"): lambda hub, body: hub.recent(),
+    ("GET", "/api/profile"): lambda hub, body: {"profile": hub.profile()},
+    ("POST", "/api/chat"): Hub.chat,
+    ("POST", "/api/archive/search"): Hub.search,
+    ("POST", "/api/archive/ask"): Hub.archive_ask,
+    ("POST", "/api/archive/scan"): lambda hub, body: hub.scan(),
+    ("POST", "/api/office"): Hub.office,
+    ("POST", "/api/profile"): Hub.save_profile,
+    ("POST", "/api/updates/check"): lambda hub, body: hub.check_updates(),
+    ("POST", "/api/updates/install"): lambda hub, body: hub.install_updates(),
+    ("POST", "/api/open"): Hub.open_path,
+}
+
+
+def make_server(hub: Hub, token: str | None = None, port: int = 0) -> tuple[ThreadingHTTPServer, str]:
+    token = token or secrets.token_urlsafe(32)
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, code: int, body: bytes, ctype: str, extra: dict | None = None):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, code: int, data: dict):
+            self._send(code, json.dumps(data, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+        def _host_ok(self) -> bool:
+            host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+            return host in ("127.0.0.1", "localhost")
+
+        def _authed(self) -> bool:
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == COOKIE and hmac.compare_digest(v, token):
+                    return True
+            return False
+
+        def _handle(self, method: str):
+            if not self._host_ok():
+                return self._json(403, {"error": "bad host"})
+            url = urlparse(self.path)
+            if method == "GET" and url.path == "/":
+                given = parse_qs(url.query).get("t", [""])[0]
+                if given and hmac.compare_digest(given, token):
+                    # Swap the secret from the URL into a cookie, then drop it from the address.
+                    return self._send(303, b"", "text/plain", {
+                        "Location": "/", "Set-Cookie": f"{COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/"})
+                if not self._authed():
+                    return self._send(401, "افتح نور من قائمة التطبيقات.".encode(), "text/plain; charset=utf-8")
+                return self._static("index.html")
+            if not self._authed():
+                return self._json(401, {"error": "unauthorized"})
+            if method == "GET" and url.path.startswith("/static/"):
+                return self._static(url.path[len("/static/"):])
+            route = ROUTES.get((method, url.path))
+            if not route:
+                return self._json(404, {"error": "not found"})
+            body = {}
+            if method == "POST":
+                if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                    return self._json(415, {"error": "JSON required"})  # also blocks simple cross-site form posts
+                length = int(self.headers.get("Content-Length") or 0)
+                if length > MAX_BODY:
+                    return self._json(413, {"error": "too large"})
+                try:
+                    body = json.loads(self.rfile.read(length) or b"{}")
+                except ValueError:
+                    return self._json(400, {"error": "invalid JSON"})
+            try:
+                res = route(hub, body)
+            except Exception as e:
+                log.exception("API error on %s", url.path)
+                return self._json(500, {"error": str(e)})
+            self._json(res.pop("_status", 200) if isinstance(res, dict) else 200, res)
+
+        def _static(self, name: str):
+            p = (STATIC / name).resolve()
+            if not p.is_relative_to(STATIC.resolve()) or not p.is_file():
+                return self._json(404, {"error": "not found"})
+            ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+            if ctype.startswith("text/") or ctype.endswith("javascript"):
+                ctype += "; charset=utf-8"
+            self._send(200, p.read_bytes(), ctype)
+
+        def do_GET(self):
+            self._handle("GET")
+
+        def do_POST(self):
+            self._handle("POST")
+
+        def log_message(self, fmt, *args):
+            log.debug(fmt, *args)
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    return server, token

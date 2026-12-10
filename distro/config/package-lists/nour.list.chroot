@@ -38,7 +38,11 @@ fonts-noto
 fonts-noto-core
 fonts-arabeyes
 fonts-kacst
-# AI core runtime
+# AI core runtime and the Nour Hub window
+python3-pyqt6
+python3-pyqt6.qtwebengine
+polkitd
+pkexec
 python3
 python3-venv
 libnotify-bin

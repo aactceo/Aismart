@@ -3,10 +3,13 @@ set -e
 sed -i 's/^# *ar_SA.UTF-8/ar_SA.UTF-8/; s/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
 locale-gen
 
-python3 -m venv /opt/nour/venv
+# System site packages: the hub window uses PyQt6 WebEngine from Debian.
+python3 -m venv --system-site-packages /opt/nour/venv
 /opt/nour/venv/bin/pip install --no-cache-dir "/opt/nour/ai-core[claude]"
 ln -sf /opt/nour/venv/bin/nour /usr/local/bin/nour
 ln -sf /opt/nour/venv/bin/nour-aid /usr/local/bin/nour-aid
+ln -sf /opt/nour/venv/bin/nour-hub /usr/local/bin/nour-hub
+gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 
 id ollama >/dev/null 2>&1 || useradd --system --home /usr/share/ollama --shell /usr/sbin/nologin ollama
 chown -R ollama:ollama /usr/share/ollama
