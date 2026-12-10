@@ -1,9 +1,31 @@
+# Builds the Nour OS ISO, boots it in a virtual machine to take screenshots of the running
+# system (Arabic and English), and publishes everything as a GitHub Release.
+#
+#   - push a tag such as v0.4.0  -> release "v0.4.0"
+#   - run it by hand (Actions tab -> build-iso -> Run workflow) -> pre-release "nightly-<run>"
+#
+# GitHub limits release files to 2 GiB, so the ISO is published in parts with instructions
+# for joining them.
 name: build-iso
 
 on:
-  workflow_dispatch:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      local_model:
+        description: "Local chat model shipped in the ISO (Ollama name)"
+        default: "qwen2.5:3b"
+      embed_model:
+        description: "Embedding model for the smart archive"
+        default: "bge-m3"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-iso-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   test:
@@ -20,14 +42,117 @@ jobs:
   iso:
     needs: test
     runs-on: ubuntu-latest
-    container:
-      image: debian:trixie
-      options: --privileged
+    timeout-minutes: 330
+    env:
+      NOUR_LOCAL_MODEL: ${{ inputs.local_model || 'qwen2.5:3b' }}
+      NOUR_EMBED_MODEL: ${{ inputs.embed_model || 'bge-m3' }}
     steps:
+      - name: Free disk space (the build needs ~40 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force >/dev/null
+          df -h /
+
       - uses: actions/checkout@v4
-      - run: apt-get update && apt-get install -y live-build curl zstd ca-certificates
-      - run: ./distro/build.sh
-      - uses: actions/upload-artifact@v4
+
+      - name: Version
+        id: ver
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "name=nour-os-${GITHUB_REF_NAME#v}-amd64" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=nightly-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "name=nour-os-nightly-${GITHUB_RUN_NUMBER}-amd64" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the ISO (Debian 13 + live-build)
+        run: |
+          sudo docker run --rm --privileged -v "$PWD:/src" -w /src \
+            -e NOUR_LOCAL_MODEL -e NOUR_EMBED_MODEL debian:trixie bash -c '
+              apt-get update &&
+              apt-get install -y --no-install-recommends live-build xorriso curl zstd ca-certificates &&
+              ./distro/build.sh'
+          sudo chown -R "$(id -u):$(id -g)" distro/work
+
+      - name: Name and checksum
+        run: |
+          mkdir -p out
+          mv distro/work/*.iso "out/${{ steps.ver.outputs.name }}.iso"
+          sudo rm -rf distro/work   # free the chroot before booting the ISO
+          cd out && sha256sum *.iso > SHA256SUMS && cat SHA256SUMS && ls -lh
+
+      - name: Enable KVM for the preview VM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-x86 xorriso
+          ls -l /dev/kvm || echo "no KVM on this runner: the preview will be slow"
+
+      - name: Boot preview (Arabic)
+        continue-on-error: true
+        run: PREVIEW_LANG=ar distro/preview/boot-preview.sh "out/${{ steps.ver.outputs.name }}.iso" preview/ar 45 90 150 240 330 450
+
+      - name: Boot preview (English)
+        continue-on-error: true
+        run: PREVIEW_LANG=en distro/preview/boot-preview.sh "out/${{ steps.ver.outputs.name }}.iso" preview/en 150 240 330 450
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: nour-os-iso
-          path: distro/work/*.iso
+          name: preview-screenshots
+          path: preview/
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          NAME: ${{ steps.ver.outputs.name }}
+          PRE: ${{ steps.ver.outputs.prerelease }}
+        run: |
+          cd out
+          split -b 1900M -d -a 2 "$NAME.iso" "$NAME.iso.part"
+          sha256sum "$NAME".iso.part* >> SHA256SUMS
+          rm "$NAME.iso"
+          # screenshots, renamed so the release page lists them by language
+          for lang in ar en; do
+            for f in ../preview/$lang/*.png; do [ -e "$f" ] && cp "$f" "preview-$lang-$(basename "$f")"; done
+          done
+          cp ../preview/ar/boot-serial.log boot-log.txt 2>/dev/null || true
+          parts=$(ls "$NAME".iso.part* | tr '\n' ' ')
+          cat > notes.md <<EOF
+          ## نور — Nour OS ${TAG}
+
+          **العربية**
+
+          نسخة قابلة للتشغيل المباشر والتثبيت (64-bit). الذكاء الاصطناعي المحلي (${NOUR_LOCAL_MODEL}) مضمَّن ويعمل دون إنترنت.
+          الواجهة بالعربية افتراضياً، ويمكن التبديل إلى الإنجليزية من زر اللغة في نور أو أثناء التثبيت.
+
+          الملف مقسّم إلى أجزاء بسبب حد الحجم في GitHub. نزّل جميع الأجزاء في مجلد واحد ثم اجمعها:
+
+          - لينكس / ماك: \`cat ${NAME}.iso.part* > ${NAME}.iso\`
+          - ويندوز (موجه الأوامر): \`copy /b ${NAME}.iso.part00 + ${NAME}.iso.part01 + ... ${NAME}.iso\`
+
+          تحقق من سلامة الملف بمطابقة الناتج مع SHA256SUMS. صور الشاشة \`preview-*.png\` مأخوذة من تشغيل هذه النسخة تلقائياً في جهاز افتراضي.
+
+          **English**
+
+          Live and installable image (64-bit). The local AI model (${NOUR_LOCAL_MODEL}) is included and works offline.
+          Arabic by default; switch to English with the language button in Nour or in the installer.
+
+          The ISO is split because of GitHub's file size limit. Download every part into one folder and join them:
+
+          - Linux / macOS: \`cat ${NAME}.iso.part* > ${NAME}.iso\`
+          - Windows (Command Prompt): \`copy /b ${NAME}.iso.part00 + ${NAME}.iso.part01 + ... ${NAME}.iso\`
+
+          Check the result against SHA256SUMS. The \`preview-*.png\` screenshots were taken automatically by booting this build in a VM.
+
+          Parts: ${parts}
+          EOF
+          flags=""; [ "$PRE" = true ] && flags="--prerelease"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Nour OS ${TAG}" --notes-file notes.md $flags \
+            "$NAME".iso.part* SHA256SUMS preview-*.png $( [ -e boot-log.txt ] && echo boot-log.txt )

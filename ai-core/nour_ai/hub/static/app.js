@@ -27,8 +27,8 @@ async function api(path, body) {
 }
 
 function friendlyError(e) {
-  if (e === "service_unavailable") return "خدمة الذكاء لا تعمل حالياً. أعد تشغيل الجهاز أو تواصل مع الدعم.";
-  if (/no provider could answer|cannot reach/.test(e)) return "لا يتوفر نموذج ذكاء الآن. تأكد من تشغيل النموذج المحلي.";
+  if (e === "service_unavailable") return t("err_service");
+  if (/no provider could answer|cannot reach/.test(e)) return t("err_no_model");
   return e;
 }
 
@@ -44,7 +44,7 @@ function toast(msg, isError = false) {
 async function busy(btn, fn) {
   const label = btn.textContent;
   btn.disabled = true;
-  btn.textContent = "جارٍ العمل…";
+  btn.textContent = t("working");
   try { return await fn(); }
   catch (e) { toast(e.message, true); }
   finally { btn.disabled = false; btn.textContent = label; }
@@ -63,14 +63,14 @@ $$("[data-goto]").forEach(b => b.addEventListener("click", () => show(b.dataset.
 // ---------------------------------------------------------------- dates
 function greet(name) {
   const hr = new Date().getHours();
-  const part = hr < 12 ? "صباح الخير" : hr < 18 ? "طاب يومك" : "مساء الخير";
-  return name ? `${part}، ${name.split(" ")[0]}` : part;
+  const part = t(hr < 12 ? "morning" : hr < 18 ? "day" : "evening");
+  return name ? `${part}${LANG === "ar" ? "،" : ","} ${name.split(" ")[0]}` : part;
 }
 function renderDates() {
   const now = new Date();
-  $("#date-greg").textContent = new Intl.DateTimeFormat("ar", { dateStyle: "full", numberingSystem: "latn" }).format(now);
+  $("#date-greg").textContent = new Intl.DateTimeFormat(LOCALE(), { dateStyle: "full", numberingSystem: "latn" }).format(now);
   try {
-    $("#date-hijri").textContent = new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura",
+    $("#date-hijri").textContent = new Intl.DateTimeFormat(`${LANG === "ar" ? "ar-SA" : "en"}-u-ca-islamic-umalqura`,
       { day: "numeric", month: "long", year: "numeric", numberingSystem: "latn" }).format(now);
   } catch { $("#date-hijri").textContent = ""; }
 }
@@ -81,65 +81,69 @@ async function refreshStatus() {
   let s;
   try { s = await api("/api/status"); } catch (e) { return toast(e.message, true); }
   lastStatus = s;
+  renderStatus(s);
+  return s;
+}
+
+function renderStatus(s) {
   const svc = s.service || {};
   const up = !svc.error;
   const pill = $("#net-pill");
   pill.className = "pill " + (up && svc.online ? "online" : "offline");
-  $("#net-text").textContent = !up ? "الخدمة متوقفة" : svc.online ? "متصل بالإنترنت" : "يعمل دون إنترنت";
+  $("#net-text").textContent = t(!up ? "svc_down" : svc.online ? "online" : "offline");
 
   $("#greeting").textContent = greet((s.profile || {}).name);
 
   const cloudReady = (svc.cloud || []).filter(c => c.ready).map(c => c.name);
   const ai = $("#ai-big");
-  if (!up) { ai.textContent = "غير متاح"; ai.className = "big attn"; }
-  else if (svc.local_ready) { ai.textContent = "جاهز على جهازك"; ai.className = "big ok"; }
-  else { ai.textContent = "النموذج المحلي متوقف"; ai.className = "big attn"; }
+  if (!up) { ai.textContent = t("unavailable"); ai.className = "big attn"; }
+  else if (svc.local_ready) { ai.textContent = t("ai_ready"); ai.className = "big ok"; }
+  else { ai.textContent = t("ai_stopped"); ai.className = "big attn"; }
   $("#ai-sub").textContent = cloudReady.length && svc.online
-    ? `والخدمات السحابية متاحة: ${cloudReady.join("، ")}` : "يعمل دون إرسال بياناتك لأي جهة";
+    ? t("cloud_avail", { c: cloudReady.join(t("list_sep")) }) : t("private_note");
 
   const a = s.archive || {};
-  $("#arc-big").textContent = `${(a.documents || 0).toLocaleString("ar", { numberingSystem: "latn" })} مستند`;
-  $("#arc-sub").textContent = a.ocr_documents ? `منها ${a.ocr_documents} مقروءة ضوئياً` : "مفهرسة للبحث بالكلمة والمعنى";
+  $("#arc-big").textContent = t("docs_count", { n: fmtNum(a.documents || 0) });
+  $("#arc-sub").textContent = a.ocr_documents ? t("ocr_count", { n: fmtNum(a.ocr_documents) }) : t("indexed");
 
   renderUpdates(s.updates || {});
   renderFacts(svc, s.mode);
   fillProfile(s.profile || {});
 }
 
+const noteText = n => (n && typeof n === "object" ? n[LANG] || n.ar || n.en || "" : n || "");
 function renderUpdates(u) {
   const big = $("#upd-big"), sub = $("#upd-sub"), card = $("#card-updates");
   const parts = [];
-  if (u.nour_available) parts.push(`إصدار جديد من نور (${u.nour_available})`);
-  if (u.system_packages) parts.push(`${u.system_packages} تحديثاً للنظام`);
-  const bdiList = items => items.flatMap((t, i) => i ? ["، ", h("bdi", {}, t)] : [h("bdi", {}, t)]);
+  if (u.nour_available) parts.push(t("new_nour", { v: u.nour_available }));
+  if (u.system_packages) parts.push(t("sys_updates", { n: fmtNum(u.system_packages) }));
+  const bdiList = items => items.flatMap((x, i) => i ? [t("list_sep"), h("bdi", {}, x)] : [h("bdi", {}, x)]);
   if (u.has_updates) {
-    big.textContent = "تحديثات متوفرة"; big.className = "big attn";
-    sub.replaceChildren(...bdiList(parts), u.downloaded ? " — جاهزة للتثبيت" : " — جارٍ التنزيل");
+    big.textContent = t("updates_avail"); big.className = "big attn";
+    sub.replaceChildren(...bdiList(parts), t(u.downloaded ? "ready_install" : "downloading"));
     card.classList.add("clickable");
     card.onclick = () => show("settings");
   } else {
-    big.textContent = "النظام محدَّث"; big.className = "big ok";
-    sub.textContent = u.checked_at ? `آخر فحص: ${new Date(u.checked_at * 1000).toLocaleString("ar", { numberingSystem: "latn" })}`
-                                   : "يُفحص تلقائياً عند الاتصال بالإنترنت";
+    big.textContent = t("up_to_date"); big.className = "big ok";
+    sub.textContent = u.checked_at ? t("last_check", { t: fmtDateTime(new Date(u.checked_at * 1000)) }) : t("auto_check");
     card.classList.remove("clickable");
     card.onclick = null;
   }
-  if (u.has_updates) $("#upd-detail").replaceChildren(...bdiList(parts), ". ", u.notes || "");
+  if (u.has_updates) $("#upd-detail").replaceChildren(...bdiList(parts), ". ", h("bdi", {}, noteText(u.notes)));
   else $("#upd-detail").textContent = sub.textContent;
   $("#upd-install").classList.toggle("hidden", !(u.has_updates && u.downloaded));
 }
 
-const MODE_NAMES = { offline_only: "محلي فقط (لا يغادر شيء جهازك)", prefer_local: "المحلي أولاً", prefer_cloud: "السحابة أولاً" };
 function renderFacts(svc, mode) {
   const dl = $("#ai-facts");
   dl.replaceChildren();
   const rows = [
-    ["وضع التشغيل", MODE_NAMES[svc.mode || mode] || mode],
-    ["النموذج المحلي", `${svc.local_model || "-"} ${svc.local_ready ? "(جاهز)" : "(متوقف)"}`],
-    ["الخدمات السحابية", (svc.cloud || []).map(c => `${c.name}${c.ready ? "" : " (غير مفعّلة)"}`).join("، ") || "لا يوجد"],
-    ["الإنترنت", svc.online ? "متصل" : "غير متصل"],
+    ["run_mode", t(`mode_${svc.mode || mode}`)],
+    ["local_model", `${svc.local_model || "-"} ${t(svc.local_ready ? "ready" : "stopped")}`],
+    ["cloud_services", (svc.cloud || []).map(c => `${c.name}${c.ready ? "" : t("not_enabled")}`).join(t("list_sep")) || t("none")],
+    ["internet", t(svc.online ? "connected" : "disconnected")],
   ];
-  for (const [k, v] of rows) dl.append(h("dt", {}, k), h("dd", {}, v));
+  for (const [k, v] of rows) dl.append(h("dt", {}, t(k)), h("dd", {}, v));
 }
 
 // ---------------------------------------------------------------- documents
@@ -149,16 +153,16 @@ const EXT_LABEL = n => (n.includes(".") ? n.split(".").pop() : "").slice(0, 4).t
 const baseName = p => p.split("/").pop();
 const stem = n => n.replace(/\.[^.]{1,5}$/, "");
 function docItem(d, { snippet = true } = {}) {
-  const when = d.modified ? new Date(d.modified * 1000).toLocaleDateString("ar", { numberingSystem: "latn" }) : "";
+  const when = d.modified ? fmtDate(new Date(d.modified * 1000)) : "";
   return h("li", { class: "doc" },
     h("div", { class: "doc-icon" }, EXT_LABEL(d.name || d.path)),
     h("div", {},
-      h("div", { class: "doc-name" }, h("bdi", {}, stem(d.name || baseName(d.path))), d.category ? h("span", { class: "tag" }, d.category) : null),
+      h("div", { class: "doc-name" }, h("bdi", {}, stem(d.name || baseName(d.path))), d.category ? h("span", { class: "tag" }, catName(d.category)) : null),
       h("div", { class: "doc-meta" }, [when, d.summary].filter(Boolean).join(" · ")),
       snippet && d.snippet ? h("div", { class: "doc-snippet" }, d.snippet) : null),
     h("div", { class: "doc-actions" },
-      h("button", { class: "btn small", onclick: () => openPath(d.path) }, "فتح"),
-      h("button", { class: "btn small ghost", onclick: () => openPath(d.path, true) }, "المجلد")));
+      h("button", { class: "btn small", onclick: () => openPath(d.path) }, t("open")),
+      h("button", { class: "btn small ghost", onclick: () => openPath(d.path, true) }, t("folder"))));
 }
 
 async function openPath(path, folder = false) {
@@ -171,7 +175,7 @@ async function loadRecent() {
   try {
     const { results } = await api("/api/archive/recent");
     list.replaceChildren(...(results.length ? results.map(d => docItem(d, { snippet: false }))
-      : [h("li", { class: "empty" }, "لا توجد مستندات مفهرسة بعد. ضع ملفاتك في مجلد المستندات وستُفهرس تلقائياً.")]));
+      : [h("li", { class: "empty" }, t("no_docs"))]));
   } catch (e) { list.replaceChildren(h("li", { class: "empty" }, e.message)); }
 }
 
@@ -180,7 +184,8 @@ let mode = "chat";
 $$(".mode").forEach(b => b.addEventListener("click", () => {
   mode = b.dataset.mode;
   $$(".mode").forEach(x => x.classList.toggle("active", x === b));
-  $("#command-input").placeholder = { chat: "اكتب سؤالك أو طلبك…", archive: "عمّ تبحث في ملفاتك؟", office: "صف المستند الذي تريده…" }[mode];
+  $("#command-input").dataset.i18nPh = `ph_${mode}`;
+  $("#command-input").placeholder = t(`ph_${mode}`);
   $("#command-input").focus();
 }));
 $("#command-form").addEventListener("submit", e => {
@@ -196,21 +201,21 @@ $("#command-form").addEventListener("submit", e => {
 // ---------------------------------------------------------------- chat
 let history = [];
 function renderChatEmpty() {
-  if (!history.length) $("#chat-log").replaceChildren(h("div", { class: "chat-empty" }, "ابدأ محادثة جديدة. مثال: ساعدني في صياغة رد مهذب على شكوى عميل."));
+  if (!history.length) $("#chat-log").replaceChildren(h("div", { class: "chat-empty" }, t("chat_empty")));
 }
 async function sendChat(text) {
   const log = $("#chat-log");
   if (!history.length) log.replaceChildren();
   history.push({ role: "user", content: text });
   log.append(h("div", { class: "msg user" }, text));
-  const pending = h("div", { class: "msg assistant pending" }, "يفكر");
+  const pending = h("div", { class: "msg assistant pending" }, t("thinking"));
   log.append(pending);
   pending.scrollIntoView({ block: "end", behavior: "smooth" });
   try {
     const res = await api("/api/chat", { messages: history, private: $("#chat-private").checked });
     history.push({ role: "assistant", content: res.text });
     pending.className = "msg assistant";
-    pending.replaceChildren(res.text, h("span", { class: "via" }, res.local ? "أُجيب على جهازك" : `أُجيب عبر ${res.provider}`));
+    pending.replaceChildren(res.text, h("span", { class: "via" }, res.local ? t("answered_local") : t("answered_via", { p: res.provider })));
   } catch (e) {
     history.pop();
     pending.className = "msg assistant";
@@ -235,7 +240,7 @@ function loadCategories() {
   const wrap = $("#category-chips");
   wrap.replaceChildren(...(cats.length ? [null, ...cats] : []).map(c =>
     h("button", { type: "button", class: "chip" + (c === category ? " active" : ""), onclick: () => { category = c; loadCategories(); runSearch(); } },
-      c || "الكل")));
+      c ? catName(c) : t("all"))));
 }
 async function runSearch() {
   const q = $("#search-input").value.trim();
@@ -244,22 +249,22 @@ async function runSearch() {
   if (!q) return list.replaceChildren();
   try {
     const { results } = await api("/api/archive/search", { query: q, category });
-    list.replaceChildren(...(results.length ? results.map(d => docItem(d)) : [h("li", { class: "empty" }, "لا توجد نتائج مطابقة.")]));
+    list.replaceChildren(...(results.length ? results.map(d => docItem(d)) : [h("li", { class: "empty" }, t("no_results"))]));
   } catch (e) { toast(e.message, true); }
 }
 $("#search-form").addEventListener("submit", e => { e.preventDefault(); runSearch(); });
 $("#ask-archive").addEventListener("click", e => busy(e.currentTarget, async () => {
   const q = $("#search-input").value.trim();
-  if (!q) return toast("اكتب سؤالك في خانة البحث أولاً");
+  if (!q) return toast(t("ask_first"));
   const res = await api("/api/archive/ask", { question: q });
   const box = $("#archive-answer");
-  box.replaceChildren(res.text, h("div", { class: "sources" }, res.sources.length ? `المصادر: ${res.sources.map(s => stem(baseName(s.path))).join("، ")}` : ""));
+  box.replaceChildren(res.text, h("div", { class: "sources" }, res.sources.length ? t("sources", { s: res.sources.map(s => stem(baseName(s.path))).join(t("list_sep")) }) : ""));
   box.classList.remove("hidden");
   $("#search-results").replaceChildren(...res.sources.map(s => docItem({ ...s, name: s.path.split("/").pop() }, { snippet: false })));
 }));
 $("#scan-now").addEventListener("click", e => busy(e.currentTarget, async () => {
   const r = await api("/api/archive/scan", {});
-  toast(`اكتملت الفهرسة: ${r.added} جديد، ${r.updated} محدَّث، ${r.removed} محذوف`);
+  toast(t("scan_done", { a: r.added, u: r.updated, r: r.removed }));
   refreshStatus(); loadRecent();
 }));
 
@@ -276,12 +281,12 @@ $$("#templates .chip").forEach(b => b.addEventListener("click", () => {
 $("#office-form").addEventListener("submit", e => {
   e.preventDefault();
   const request = $("#office-input").value.trim();
-  if (!request) return toast("صف المستند الذي تريده أولاً");
+  if (!request) return toast(t("describe_first"));
   busy($("#office-submit"), async () => {
     const res = await api("/api/office", { request, format, private: $("#office-private").checked });
     const name = res.path.split("/").pop();
     $("#office-results").prepend(docItem({ path: res.path, name, summary: res.title, modified: Date.now() / 1000 }, { snippet: false }));
-    toast(`تم إنشاء «${res.title}»`);
+    toast(t("created", { t: res.title }));
     $("#office-input").value = "";
   });
 });
@@ -296,20 +301,44 @@ function fillProfile(p) {
 $("#profile-form").addEventListener("submit", e => {
   e.preventDefault();
   const body = Object.fromEntries(new FormData(e.currentTarget));
-  busy(e.submitter, async () => { await api("/api/profile", body); toast("تم حفظ بياناتك"); refreshStatus(); });
+  busy(e.submitter, async () => { await api("/api/profile", body); toast(t("saved")); refreshStatus(); });
 });
 $("#upd-check").addEventListener("click", e => busy(e.currentTarget, async () => {
   const u = await api("/api/updates/check", {});
   renderUpdates(u);
-  toast(u.has_updates ? "توجد تحديثات جديدة" : u.error ? "تعذّر الوصول إلى خادم التحديثات" : "النظام محدَّث");
+  toast(t(u.has_updates ? "found_updates" : u.error ? "update_server_err" : "up_to_date"));
 }));
 $("#upd-install").addEventListener("click", e => busy(e.currentTarget, async () => {
   await api("/api/updates/install", {});
-  toast("ستُطلب منك كلمة مرور المدير لبدء التثبيت");
+  toast(t("password_prompt"));
 }));
 
+// ---------------------------------------------------------------- language
+function relabel() {
+  applyLanguage(LANG);
+  $("#lang-quick").textContent = LANG === "ar" ? "English" : "العربية";
+  $("#lang-quick").lang = LANG === "ar" ? "en" : "ar";
+  renderDates();
+  renderChatEmpty();
+  if (lastStatus) { renderStatus(lastStatus); loadRecent(); }
+  if ($("#view-archive").classList.contains("active")) loadCategories();
+}
+let languageChosen = false;  // a click wins over the saved setting still being loaded
+async function setLanguage(lang) {
+  languageChosen = true;
+  if (lang === LANG) return;
+  LANG = lang;
+  relabel();
+  try { await api("/api/language", { language: lang }); toast(t("language_saved")); }
+  catch (e) { toast(e.message, true); }
+}
+$("#lang-quick").addEventListener("click", () => setLanguage(LANG === "ar" ? "en" : "ar"));
+$$("#lang-switch [data-lang]").forEach(b => b.addEventListener("click", () => setLanguage(b.dataset.lang)));
+
 // ---------------------------------------------------------------- start
-renderDates();
-renderChatEmpty();
-refreshStatus().then(loadRecent);
+relabel();
+refreshStatus().then(s => {
+  if (!languageChosen && s && s.language && s.language !== LANG) { LANG = s.language; relabel(); }
+  loadRecent();
+});
 setInterval(refreshStatus, 60000);

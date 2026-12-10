@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 
 from . import config
+from .i18n import join, tr
 
 
 def _api(path: str, body: dict | None = None, timeout: float = 600) -> dict:
@@ -25,7 +26,8 @@ def _api(path: str, body: dict | None = None, timeout: float = 600) -> dict:
     except urllib.error.HTTPError as e:
         return json.loads(e.read() or b"{}") | {"_status": e.code}
     except urllib.error.URLError:
-        sys.exit("خدمة الذكاء (nour-aid) لا تعمل. شغّلها بـ: systemctl start nour-ai")
+        sys.exit(tr("خدمة الذكاء (nour-aid) لا تعمل. شغّلها بـ: systemctl start nour-ai",
+                    "The AI service (nour-aid) is not running. Start it with: systemctl start nour-ai"))
 
 
 def _notify(title: str, body: str) -> None:
@@ -51,7 +53,8 @@ def cmd_status(_):
 def cmd_updates(a):
     if a.action == "install":
         if os.geteuid() != 0:
-            sys.exit("التثبيت يحتاج صلاحيات المدير: sudo nour updates install")
+            sys.exit(tr("التثبيت يحتاج صلاحيات المدير: sudo nour updates install",
+                        "Installing needs administrator rights: sudo nour updates install"))
         from .updates import UpdateManager
         sys.exit(UpdateManager(config.load().update_manifest_url).install())
     st = _api("/updates/check" if a.action == "check" else "/updates", {} if a.action == "check" else None)
@@ -70,11 +73,12 @@ def cmd_notify_watch(a):
         if st.get("has_updates") and key != seen:
             parts = []
             if st.get("nour_available"):
-                parts.append(f"إصدار نور الجديد {st['nour_available']}")
+                parts.append(tr(f"إصدار نور الجديد {st['nour_available']}", f"New Nour release {st['nour_available']}"))
             if st.get("system_packages"):
-                parts.append(f"{st['system_packages']} تحديث للنظام")
-            ready = "تم تنزيلها وهي جاهزة للتثبيت" if st.get("downloaded") else "جارٍ التنزيل"
-            _notify("تحديثات متوفرة", "، ".join(parts) + f" — {ready}")
+                parts.append(tr(f"{st['system_packages']} تحديث للنظام", f"{st['system_packages']} system updates"))
+            ready = tr("تم تنزيلها وهي جاهزة للتثبيت", "downloaded and ready to install") if st.get("downloaded") \
+                else tr("جارٍ التنزيل", "downloading")
+            _notify(tr("تحديثات متوفرة", "Updates available"), join(parts) + f" — {ready}")
             seen = key
         if a.once:
             return
@@ -93,13 +97,14 @@ def _archive_cmd(a):
         if a.action == "scan":
             folders = [Path(f) for f in (a.folders or cfg.archive_folders)]
             r = arc.scan(folders, classify_limit=cfg.classify_per_scan)
-            print(f"جديد: {r.added}  محدَّث: {r.updated}  بلا تغيير: {r.unchanged}  محذوف: {r.removed}  تعذّر: {len(r.failed)}")
+            print(tr(f"جديد: {r.added}  محدَّث: {r.updated}  بلا تغيير: {r.unchanged}  محذوف: {r.removed}  تعذّر: {len(r.failed)}",
+                     f"new: {r.added}  updated: {r.updated}  unchanged: {r.unchanged}  removed: {r.removed}  failed: {len(r.failed)}"))
             for f in r.failed:
                 print(f"  ✗ {f}")
         elif a.action == "search":
             hits = arc.search(" ".join(a.query), limit=a.limit, category=a.category)
             if not hits:
-                print("لا توجد نتائج.")
+                print(tr("لا توجد نتائج.", "No results."))
             for i, h in enumerate(hits, 1):
                 print(f"{i}. {h.path}" + (f"  [{h.category}]" if h.category else ""))
                 if h.summary:
@@ -110,7 +115,7 @@ def _archive_cmd(a):
             res = answer(" ".join(a.query), arc, build_router(cfg), private=a.provider is None, provider=a.provider)
             print(res["text"])
             if res["sources"]:
-                print("\nالمصادر:")
+                print(tr("\nالمصادر:", "\nSources:"))
                 for s in res["sources"]:
                     print(f"  - {s['path']}")
         elif a.action == "stats":
@@ -134,12 +139,13 @@ def cmd_office(a):
             res = {"path": str(path), "title": doc["title"], "provider": None, "plan": doc}
         else:
             if not a.request:
-                sys.exit("اكتب طلبك، مثال: nour office \"اكتب خطاب طلب إجازة\"")
+                sys.exit(tr("اكتب طلبك، مثال: nour office \"اكتب خطاب طلب إجازة\"",
+                            "Describe the document, e.g.: nour office \"Write a leave request letter\""))
             res = assistant.create(" ".join(a.request), build_router(config.load()), out_dir, a.format,
                                    private=a.private, provider=a.provider)
     except (assistant.OfficeError, ValueError, OSError) as e:
-        sys.exit(f"تعذّر إنشاء المستند: {e}")
-    print(f"تم إنشاء «{res['title']}»: {res['path']}")
+        sys.exit(tr(f"تعذّر إنشاء المستند: {e}", f"Could not create the document: {e}"))
+    print(tr(f"تم إنشاء «{res['title']}»: {res['path']}", f"Created “{res['title']}”: {res['path']}"))
     if a.show_plan:
         print(json.dumps(res["plan"], ensure_ascii=False, indent=2))
     if a.open and shutil.which("xdg-open"):

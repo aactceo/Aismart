@@ -183,5 +183,18 @@ class ClaudeProviderTests(unittest.TestCase):
         self.assertFalse(p.available())
 
 
+class I18nTests(unittest.TestCase):
+    def test_language_follows_locale(self):
+        from unittest import mock
+        from nour_ai import i18n
+        with mock.patch.dict("os.environ", {"LANGUAGE": "", "LC_ALL": "", "LC_MESSAGES": "", "NOUR_LANG": "", "LANG": "en_US.UTF-8"}):
+            self.assertEqual(i18n.tr("نعم", "yes"), "yes")
+            self.assertEqual(i18n.join(["a", "b"]), "a, b")
+        with mock.patch.dict("os.environ", {"LANGUAGE": "ar:en_US", "LANG": "en_US.UTF-8"}):
+            self.assertEqual(i18n.tr("نعم", "yes"), "نعم")
+        with mock.patch.dict("os.environ", {"LANGUAGE": "", "LC_ALL": "", "LC_MESSAGES": "", "NOUR_LANG": "", "LANG": "C"}):
+            self.assertEqual(i18n.lang(), "ar")
+
+
 if __name__ == "__main__":
     unittest.main()

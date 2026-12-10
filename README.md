@@ -2,7 +2,11 @@
 
 نظام تشغيل قابل للتثبيت مبني على Debian 13. فيه مساعد ذكي يعمل **بدون إنترنت تماماً** عبر نموذج محلي مدمج، ويمكنه الاتصال بخدمات سحابية مثل Claude عند توفر الإنترنت. يكتشف التحديثات تلقائياً عند الاتصال، وينزّلها، ويُشعر المستخدم بها.
 
+النظام **ثنائي اللغة بالكامل: العربية والإنجليزية**: واجهة نور، وسطح المكتب وبرامجه، وسطر الأوامر، والإشعارات، والتدقيق الإملائي، ولوحة المفاتيح (التبديل بـ Alt+Shift)، والمتصفح، وبرنامج التثبيت.
+
 التفاصيل في [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+*English:* Nour OS is an installable, AI-based operating system built on Debian 13. Its assistant works fully offline with a bundled local model and can use cloud services such as Claude when online. The whole system is bilingual, Arabic and English: switch with the language button in Nour (it also switches the desktop at next login).
 
 ## مكونات المشروع
 | المجلد | المحتوى |
@@ -16,10 +20,21 @@
 cd ai-core && python3 -m unittest discover -s tests -v
 ```
 
-## بناء ملف ISO
+## تنزيل النظام ومعاينته
+كل إصدار يُبنى آلياً على GitHub (`.github/workflows/build-iso.yml`): عند دفع وسم مثل `v0.5.0`، أو يدوياً من تبويب Actions. بعد البناء يُشغَّل النظام في جهاز افتراضي وتُلتقط صور لشاشته بالعربية والإنجليزية، ثم يُنشر كل شيء في صفحة Releases.
+
+الملف مقسّم إلى أجزاء أصغر من 2GB؛ نزّلها كلها ثم اجمعها:
+```bash
+cat nour-os-*.iso.part* > nour-os.iso
+```
+وفي ويندوز: `copy /b part00 + part01 + ... nour-os.iso`.
+
+**التجربة في VirtualBox:** أنشئ جهازاً من نوع Linux / Debian (64-bit)، بذاكرة 8GB على الأقل، و4 معالجات، وقرص 40GB، وفعّل EFI. ثم اختر ملف ISO كقرص ضوئي وشغّل الجهاز. يبدأ النظام مباشرة دون تثبيت، وزر "تثبيت نور" يشغّل برنامج التثبيت (Calamares) الذي يتيح اختيار العربية أو الإنجليزية.
+
+## بناء ملف ISO محلياً
 على جهاز بنظام Debian 13 وبصلاحيات المدير:
 ```bash
-sudo apt-get install -y live-build curl zstd
+sudo apt-get install -y live-build xorriso curl zstd
 ```
 ```bash
 sudo ./distro/build.sh

@@ -26,7 +26,7 @@ class UpdateState:
     checked_at: float = 0.0
     nour_current: str = __version__
     nour_available: str | None = None
-    notes: str = ""
+    notes: str | dict = ""  # one text, or {"ar": ..., "en": ...}
     system_packages: int = 0
     downloaded: bool = False
     error: str | None = None
@@ -75,7 +75,8 @@ class UpdateManager:
             manifest = json.loads(self._fetch(self.manifest_url))
             if version_tuple(manifest["version"]) > version_tuple(self.current_version):
                 state.nour_available = manifest["version"]
-                state.notes = manifest.get("notes", "")
+                notes = manifest.get("notes", "")
+                state.notes = notes if isinstance(notes, (str, dict)) else ""
                 state.components = manifest.get("components", [])
         except Exception as e:  # network or manifest problem: record it, never crash the daemon
             state.error = f"manifest: {e}"

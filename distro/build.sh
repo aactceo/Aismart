@@ -10,8 +10,9 @@ WORK="${WORK:-$HERE/work}"
 NOUR_LOCAL_MODEL="${NOUR_LOCAL_MODEL:-qwen2.5:3b}"
 # Multilingual embedding model (Arabic + English) for searching the archive by meaning.
 NOUR_EMBED_MODEL="${NOUR_EMBED_MODEL:-bge-m3}"
-# Ollama runtime used to serve the local model. Check the current release before building.
-OLLAMA_URL="${OLLAMA_URL:-https://ollama.com/download/ollama-linux-amd64.tgz}"
+# Ollama runtime used to serve the local model. Set OLLAMA_URL to pin a specific release;
+# by default the current release is tried in both archive formats Ollama has published.
+OLLAMA_URL="${OLLAMA_URL:-}"
 
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 command -v lb >/dev/null || { echo "install live-build first" >&2; exit 1; }
@@ -22,7 +23,7 @@ lb config \
   --architectures amd64 \
   --archive-areas "main contrib non-free non-free-firmware" \
   --debian-installer none \
-  --bootappend-live "boot=live components quiet splash locales=ar_SA.UTF-8 keyboard-layouts=us,ara" \
+  --bootappend-live "boot=live components quiet splash locales=ar_SA.UTF-8 keyboard-layouts=us,ara keyboard-options=grp:alt_shift_toggle" \
   --iso-application "Nour OS" \
   --iso-volume "NOUR_OS" \
   --iso-publisher "Nour OS project" \
@@ -38,8 +39,19 @@ rm -rf config/includes.chroot/opt/nour/ai-core/tests
 # Local model runtime and model weights.
 INC=config/includes.chroot
 mkdir -p "$INC/usr/local" "$INC/usr/share/ollama/models"
-curl -fsSL "$OLLAMA_URL" | tar -xz -C "$INC/usr/local"
-OLLAMA_MODELS="$INC/usr/share/ollama/models" OLLAMA_HOST=127.0.0.1:11555 \
+OLLAMA_ARCHIVE="$WORK/ollama-archive"
+if [ -n "$OLLAMA_URL" ]; then
+  curl -fL --retry 3 -o "$OLLAMA_ARCHIVE" "$OLLAMA_URL"
+else
+  curl -fL --retry 3 -o "$OLLAMA_ARCHIVE" https://ollama.com/download/ollama-linux-amd64.tar.zst \
+    || curl -fL --retry 3 -o "$OLLAMA_ARCHIVE" https://ollama.com/download/ollama-linux-amd64.tgz
+fi
+tar -xf "$OLLAMA_ARCHIVE" -C "$INC/usr/local"   # GNU tar detects gzip or zstd
+rm -f "$OLLAMA_ARCHIVE"
+# Office machines run the model on the CPU: drop the GPU runtimes (CUDA/ROCm), over 1 GB.
+find "$INC/usr/local/lib/ollama" -mindepth 1 -maxdepth 1 -type d \( -name 'cuda*' -o -name 'rocm*' \) -exec rm -rf {} + 2>/dev/null || true
+du -sh "$INC/usr/local/lib/ollama" 2>/dev/null || true
+OLLAMA_MODELS="$WORK/$INC/usr/share/ollama/models" OLLAMA_HOST=127.0.0.1:11555 \
   "$INC/usr/local/bin/ollama" serve >/tmp/nour-ollama-build.log 2>&1 &
 OLLAMA_PID=$!
 trap 'kill $OLLAMA_PID 2>/dev/null || true' EXIT
@@ -47,7 +59,19 @@ for _ in $(seq 30); do curl -fs http://127.0.0.1:11555/api/tags >/dev/null && br
 OLLAMA_HOST=127.0.0.1:11555 "$INC/usr/local/bin/ollama" pull "$NOUR_LOCAL_MODEL"
 OLLAMA_HOST=127.0.0.1:11555 "$INC/usr/local/bin/ollama" pull "$NOUR_EMBED_MODEL"
 kill $OLLAMA_PID; wait $OLLAMA_PID 2>/dev/null || true
-sed -i "s|^model = .*|model = \"$NOUR_LOCAL_MODEL\"|; s|^embed_model = .*|embed_model = \"$NOUR_EMBED_MODEL\"|" "$INC/etc/nour/ai.toml"
+# Only the [local] section's model: the [[cloud]] entries have model lines too.
+sed -i "/^\[local\]/,/^\[/ s|^model = .*|model = \"$NOUR_LOCAL_MODEL\"|; s|^embed_model = .*|embed_model = \"$NOUR_EMBED_MODEL\"|" "$INC/etc/nour/ai.toml"
 
 lb build
-ls -lh "$WORK"/*.iso
+ISO="$(ls "$WORK"/*.iso | head -1)"
+ls -lh "$ISO"
+
+# The models make the live filesystem larger than 4 GiB. Make sure it went into the ISO whole
+# (needs ISO level 3); a truncated copy would only fail later, at boot.
+if command -v xorriso >/dev/null; then
+  want=$(stat -c %s "$WORK/binary/live/filesystem.squashfs")
+  got=$(xorriso -indev "$ISO" -find /live/filesystem.squashfs -exec lsdl 2>/dev/null | awk '/filesystem.squashfs/ {print $5; exit}')
+  echo "filesystem.squashfs: built $want bytes, in ISO ${got:-missing} bytes"
+  [ "$want" = "$got" ] || { echo "ERROR: the live filesystem in the ISO is incomplete; use smaller models (NOUR_LOCAL_MODEL)" >&2; exit 1; }
+fi
+du -sh "$INC/usr/share/ollama/models"

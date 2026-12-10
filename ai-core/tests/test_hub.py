@@ -60,7 +60,7 @@ class HubTests(unittest.TestCase):
         cfg = config.Config(archive_folders=[str(docs)])
         cls.hub = Hub(cfg, archive, Router("prefer_local", Model(), [], lambda: False),
                       profile_path=cls.tmp / "profile.toml", daemon_url=f"http://127.0.0.1:{cls.daemon.server_port}",
-                      opener=cls.opened.append, out_dir=docs)
+                      opener=cls.opened.append, out_dir=docs, locale_path=cls.tmp / "plasma-localerc")
         cls.server, cls.token = make_server(cls.hub)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.port = cls.server.server_port
@@ -156,6 +156,19 @@ class HubTests(unittest.TestCase):
         prof = json.loads(self.req("GET", "/api/profile")[1])["profile"]
         self.assertEqual(prof["name"], 'سارة "المدير"')
         self.assertNotIn("evil", prof)
+
+    def test_language_switch(self):
+        r, body = self.req("POST", "/api/language", {"language": "en"})
+        self.assertEqual(r.status, 200, body)
+        self.assertEqual(json.loads(self.req("GET", "/api/status")[1])["language"], "en")
+        self.assertIn("LANG=en_US.UTF-8", (self.tmp / "plasma-localerc").read_text())
+        # saving the profile keeps the language choice
+        self.req("POST", "/api/profile", {"name": "Sara"})
+        self.assertEqual(self.hub.language(), "en")
+        self.req("POST", "/api/language", {"language": "ar"})
+        self.assertIn("LANGUAGE=ar:en_US", (self.tmp / "plasma-localerc").read_text())
+        self.assertEqual(self.hub.profile()["name"], "Sara")
+        self.assertEqual(self.req("POST", "/api/language", {"language": "fr"})[0].status, 400)
 
 
 if __name__ == "__main__":

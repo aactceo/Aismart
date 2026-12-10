@@ -13,6 +13,7 @@ import tomllib
 from pathlib import Path
 
 from ..providers.base import ProviderError
+from ..i18n import tr
 from ..router import Router
 from . import spec as specmod
 from .odf import write_odt, write_ods
@@ -31,7 +32,7 @@ The JSON schema:
 Rules:
 - kind: "letter" for formal letters, "memo" for internal memos, "report" for reports, "spreadsheet" for tables of data.
 - Write in the language of the request (language "ar" or "en"), in a formal, professional style.
-- Write the full content, not placeholders. If a detail is missing (a name, a number), use a short clear placeholder in brackets such as [اسم الموظف].
+- Write the full content, not placeholders. If a detail is missing (a name, a number), use a short clear placeholder in brackets such as [اسم الموظف] in Arabic or [Employee name] in English.
 - Do not put the date or the signature in the blocks: they are added automatically. Leave "signature" empty unless the user names a different signer.
 - For spreadsheets put numbers as numbers, and list in "totals" the columns that should be summed.
 - filename: a short descriptive file name without extension.
@@ -99,14 +100,14 @@ def plan(request: str, router: Router, private: bool = False, provider: str | No
         try:
             ans = router.ask(messages, private=private, prefer=provider)
         except ProviderError as e:
-            raise OfficeError(f"لا يتوفر نموذج للكتابة: {e}") from e
+            raise OfficeError(tr(f"لا يتوفر نموذج للكتابة: {e}", f"No model is available to write: {e}")) from e
         try:
             return parse_plan(ans.text), ans.provider
         except specmod.SpecError as e:
             last_error = e
             messages += [{"role": "assistant", "content": ans.text},
                          {"role": "user", "content": f"The plan is invalid: {e}. Reply again with corrected JSON only."}]
-    raise OfficeError(f"تعذّر الحصول على خطة صالحة: {last_error}")
+    raise OfficeError(tr(f"تعذّر الحصول على خطة صالحة: {last_error}", f"Could not get a valid document plan: {last_error}"))
 
 
 def convert(src: Path, fmt: str) -> Path:

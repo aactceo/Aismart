@@ -1,0 +1,10 @@
+# Two keyboard layouts, English and Arabic; Alt+Shift switches between them (indicator in the panel).
+[Layout]
+DisplayNames=,
+LayoutList=us,ara
+Options=grp:alt_shift_toggle
+ResetOldOptions=true
+ShowFlag=false
+ShowLabel=true
+ShowLayoutIndicator=true
+Use=true

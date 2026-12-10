@@ -10,6 +10,7 @@ import hmac
 import json
 import logging
 import mimetypes
+import os
 import secrets
 import shutil
 import subprocess
@@ -29,6 +30,8 @@ from ..office import assistant
 log = logging.getLogger("nour.hub")
 STATIC = Path(__file__).parent / "static"
 COOKIE = "nour_hub"
+LANGUAGES = {"ar": ("ar_SA.UTF-8", "ar:en_US"), "en": ("en_US.UTF-8", "en_US:ar")}
+PLASMA_LOCALE = Path.home() / ".config" / "plasma-localerc"
 MAX_BODY = 1_000_000
 
 
@@ -36,7 +39,8 @@ class Hub:
     """The application behind the API: everything is injectable for tests."""
 
     def __init__(self, cfg: config.Config, archive, router, profile_path: Path = assistant.PROFILE,
-                 daemon_url: str | None = None, opener=None, out_dir: Path | None = None):
+                 daemon_url: str | None = None, opener=None, out_dir: Path | None = None,
+                 locale_path: Path | None = PLASMA_LOCALE):
         self.cfg = cfg
         self.archive = archive
         self.router = router
@@ -44,6 +48,7 @@ class Hub:
         self.daemon = daemon_url or f"http://{cfg.api_listen}"
         self.opener = opener or self._xdg_open
         self.out_dir = out_dir
+        self.locale_path = locale_path
         self.lock = threading.Lock()  # one archive operation at a time
         self.created: set[str] = set()
 
@@ -70,7 +75,7 @@ class Hub:
         with self.lock:
             stats = self.archive.stats()
         return {"version": __version__, "service": svc, "updates": upd, "archive": stats,
-                "profile": self.profile(), "mode": self.cfg.mode}
+                "profile": self.profile(), "mode": self.cfg.mode, "language": self.language()}
 
     def chat(self, body: dict) -> dict:
         msgs = body.get("messages")
@@ -125,20 +130,51 @@ class Hub:
         self.created.add(res["path"])
         return res
 
-    def profile(self) -> dict:
+    def _read_profile_file(self) -> dict:
         try:
             with self.profile_path.open("rb") as fh:
-                return tomllib.load(fh).get("profile", {})
+                return tomllib.load(fh)
         except (OSError, tomllib.TOMLDecodeError):
             return {}
+
+    def _write_profile_file(self, prof: dict, ui: dict) -> None:
+        lines = ["[profile]"] + [f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in prof.items()]
+        if ui:
+            lines += ["", "[ui]"] + [f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in ui.items()]
+        self.profile_path.parent.mkdir(parents=True, exist_ok=True)
+        self.profile_path.write_text("\n".join(lines) + "\n")
+
+    def profile(self) -> dict:
+        return self._read_profile_file().get("profile", {})
 
     def save_profile(self, body: dict) -> dict:
         fields = ("name", "job_title", "organization", "phone", "email")
         prof = {k: str(body.get(k, "")).strip()[:200] for k in fields}
-        lines = ["[profile]"] + [f"{k} = {json.dumps(v, ensure_ascii=False)}" for k, v in prof.items()]
-        self.profile_path.parent.mkdir(parents=True, exist_ok=True)
-        self.profile_path.write_text("\n".join(lines) + "\n")
+        self._write_profile_file(prof, self._read_profile_file().get("ui", {}))
         return {"profile": prof}
+
+    def language(self) -> str:
+        """The interface language: the user's choice, else the session's locale."""
+        lang = self._read_profile_file().get("ui", {}).get("language")
+        if lang in LANGUAGES:
+            return lang
+        env = os.environ.get("LANGUAGE") or os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+        return "ar" if env.startswith("ar") else "en"
+
+    def set_language(self, body: dict) -> dict:
+        lang = body.get("language")
+        if lang not in LANGUAGES:
+            return {"error": "language must be ar or en", "_status": 400}
+        data = self._read_profile_file()
+        self._write_profile_file(data.get("profile", {}), data.get("ui", {}) | {"language": lang})
+        desktop = False
+        if self.locale_path is not None:
+            # Plasma reads this at login: the whole desktop, its apps and formats follow the choice.
+            loc, languages = LANGUAGES[lang]
+            self.locale_path.parent.mkdir(parents=True, exist_ok=True)
+            self.locale_path.write_text(f"[Formats]\nLANG={loc}\n\n[Translations]\nLANGUAGE={languages}\n")
+            desktop = True
+        return {"language": lang, "desktop_changed": desktop}
 
     def check_updates(self) -> dict:
         return self._daemon("/updates/check", {}, timeout=300)
@@ -182,6 +218,7 @@ ROUTES = {
     ("POST", "/api/archive/scan"): lambda hub, body: hub.scan(),
     ("POST", "/api/office"): Hub.office,
     ("POST", "/api/profile"): Hub.save_profile,
+    ("POST", "/api/language"): Hub.set_language,
     ("POST", "/api/updates/check"): lambda hub, body: hub.check_updates(),
     ("POST", "/api/updates/install"): lambda hub, body: hub.install_updates(),
     ("POST", "/api/open"): Hub.open_path,
