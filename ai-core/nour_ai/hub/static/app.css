@@ -251,3 +251,10 @@ textarea { resize: vertical; line-height: 1.7; }
 
 #lang-switch { margin-top: 12px; }
 .doc-meta, .doc-snippet, .msg { unicode-bidi: plaintext; }
+.org-badge {
+  display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--teal);
+  background: var(--teal-soft); border-radius: 8px; padding: 6px 10px; max-width: 100%;
+}
+.org-badge svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+.org-badge.hidden { display: none; }
+.toggle input:disabled + span { opacity: .75; }

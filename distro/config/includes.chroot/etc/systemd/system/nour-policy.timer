@@ -1,0 +1,10 @@
+[Unit]
+Description=Nour: check the organization policy every hour
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

@@ -56,6 +56,8 @@ const STRINGS = {
     err_service: "خدمة الذكاء لا تعمل حالياً. أعد تشغيل الجهاز أو تواصل مع الدعم.",
     err_no_model: "لا يتوفر نموذج ذكاء الآن. تأكد من تشغيل النموذج المحلي.",
     list_sep: "، ",
+    managed_by: "تديره: {o}", managed: "الإدارة", locked_note: "مقفل بسياسة الجهة",
+    support: "الدعم الفني",
   },
   en: {
     app: "Nour", sections: "Sections",
@@ -109,6 +111,8 @@ const STRINGS = {
     err_service: "The AI service is not running. Restart the computer or contact support.",
     err_no_model: "No AI model is available right now. Make sure the local model is running.",
     list_sep: ", ",
+    managed_by: "Managed by {o}", managed: "Management", locked_note: "Locked by your organization",
+    support: "Support",
   },
 };
 

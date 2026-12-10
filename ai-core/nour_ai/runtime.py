@@ -29,8 +29,11 @@ def build_router(cfg: config.Config, is_online: Callable[[], bool] | None = None
     directly; otherwise the request goes through the system service, which holds the keys."""
     from .providers.daemon import DaemonCloudProvider
     local, direct = build_providers(cfg)
-    cloud = [p if p.available() else DaemonCloudProvider(p.name, cfg.api_listen) for p in direct]
-    return Router(cfg.mode, local, cloud, is_online or (lambda: connectivity.is_online(cfg.connectivity_hosts)))
+    # On managed machines cloud requests always go through the system service, which applies
+    # the organization's policy and keeps the audit log.
+    cloud = [p if (p.available() and not cfg.managed) else DaemonCloudProvider(p.name, cfg.api_listen) for p in direct]
+    return Router(cfg.mode, local, cloud, is_online or (lambda: connectivity.is_online(cfg.connectivity_hosts)),
+                  force_private=cfg.force_private)
 
 
 def open_archive(cfg: config.Config, with_classifier: bool = True):

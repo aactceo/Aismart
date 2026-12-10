@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
+import time
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,17 +17,34 @@ from .runtime import build_providers
 from .updates import UpdateManager
 
 log = logging.getLogger("nour-aid")
+AUDIT_LOG = Path("/var/log/nour/audit.jsonl")
 
 
 class Service:
-    def __init__(self, cfg: config.Config, updates: UpdateManager | None = None):
+    def __init__(self, cfg: config.Config, updates: UpdateManager | None = None, audit_log: Path = AUDIT_LOG):
         self.cfg = cfg
+        self.audit_log = audit_log
+        self._audit_lock = threading.Lock()
         self.local, self.cloud = build_providers(cfg)
         self.monitor = connectivity.ConnectivityMonitor(
             lambda: connectivity.is_online(cfg.connectivity_hosts), on_online=self._went_online)
-        self.router = Router(cfg.mode, self.local, self.cloud, lambda: bool(self.monitor.online))
+        self.router = Router(cfg.mode, self.local, self.cloud, lambda: bool(self.monitor.online),
+                             force_private=cfg.force_private, on_answer=self._audit if cfg.audit else None)
         self.updates = updates or UpdateManager(cfg.update_manifest_url, keys_dir=Path(cfg.update_keys_dir))
         self._stop = threading.Event()
+
+    def _audit(self, answer) -> None:
+        """Organization audit: which service answered and when. Never the question or the answer."""
+        entry = {"time": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "provider": answer.provider,
+                 "local": answer.local, "answer_chars": len(answer.text)}
+        try:
+            with self._audit_lock:
+                self.audit_log.parent.mkdir(parents=True, exist_ok=True)
+                fd = os.open(self.audit_log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o640)
+                with os.fdopen(fd, "a") as fh:
+                    fh.write(json.dumps(entry) + "\n")
+        except OSError as e:
+            log.warning("audit log not written: %s", e)
 
     def _went_online(self) -> None:
         log.info("network is up: checking for updates")
@@ -49,6 +68,9 @@ class Service:
             "local_model": self.cfg.local_model,
             "local_ready": self.local.available(),
             "cloud": [{"name": p.name, "ready": p.available()} for p in self.cloud],
+            "organization": self.cfg.organization or None,
+            "force_private": self.cfg.force_private,
+            "locked": self.cfg.locked,
         }
 
 

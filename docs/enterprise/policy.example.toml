@@ -1,0 +1,33 @@
+# Example organization policy for Nour OS. Copy, edit, sign:
+#   nour-enterprise check policy.toml
+#   nour-enterprise sign policy.toml --key ~/org-keys/org.key
+# Serve policy.toml and policy.toml.sig together from an internal web server or shared folder.
+
+[organization]
+name = "وزارة المالية"
+support = "الدعم الفني: تحويلة 1234"
+
+[policy]
+serial = 1              # increase by one with every change; machines refuse older policies
+force_private = false   # true: nothing ever leaves the machine (no cloud at all)
+audit = true            # log which AI service answered, and when (never the content)
+allowed_cloud = ["gateway"]
+
+[ai]
+mode = "prefer_local"   # offline_only | prefer_local | prefer_cloud
+
+# The organization's AI gateway holds the API keys; machines hold none.
+[[cloud]]
+name = "gateway"
+kind = "claude"
+model = "claude-opus-5-5"
+base_url = "https://ai-gateway.example.internal"
+
+[updates]
+# The organization's mirror (nour-release mirror ...), so machines never need the internet.
+manifest_url = "https://updates.example.internal/nour/manifest.json"
+auto_download = true
+
+[archive]
+folders = ["~/Documents", "~/المستندات", "/srv/shared/archive"]
+auto_classify = true

@@ -108,6 +108,7 @@ function renderStatus(s) {
 
   renderUpdates(s.updates || {});
   renderFacts(svc, s.mode);
+  renderManaged(svc);
   fillProfile(s.profile || {});
 }
 
@@ -144,6 +145,23 @@ function renderFacts(svc, mode) {
     ["internet", t(svc.online ? "connected" : "disconnected")],
   ];
   for (const [k, v] of rows) dl.append(h("dt", {}, t(k)), h("dd", {}, v));
+}
+
+// An organization policy: show who manages the machine, and lock what the policy fixed.
+function renderManaged(svc) {
+  const org = svc.organization;
+  $("#org-badge").classList.toggle("hidden", !org);
+  if (org) $("#org-text").replaceChildren(t("managed_by", { o: "" }), h("bdi", {}, org.name));
+  for (const id of ["#chat-private", "#office-private"]) {
+    const box = $(id);
+    box.disabled = !!svc.force_private;
+    if (svc.force_private) box.checked = true;
+    box.closest("label").title = svc.force_private ? t("locked_note") : "";
+  }
+  if (org) {
+    $("#ai-facts").append(h("dt", {}, t("managed")), h("dd", {}, h("bdi", {}, org.name)));
+    if (org.support) $("#ai-facts").append(h("dt", {}, t("support")), h("dd", {}, h("bdi", {}, org.support)));
+  }
 }
 
 // ---------------------------------------------------------------- documents

@@ -13,14 +13,17 @@ class ClaudeProvider(Provider):
         self.name = spec.name
         self.model = spec.model or "claude-opus-5-5"
         self.api_key_env = spec.api_key_env or "ANTHROPIC_API_KEY"
+        # An organization's AI gateway: it holds the real key, machines hold none.
+        self.base_url = spec.base_url
         self._client: anthropic.Anthropic | None = None
 
     def available(self) -> bool:
-        return bool(os.environ.get(self.api_key_env))
+        return bool(os.environ.get(self.api_key_env)) or bool(self.base_url)
 
     def _get_client(self) -> anthropic.Anthropic:
         if self._client is None:
-            self._client = anthropic.Anthropic(api_key=os.environ.get(self.api_key_env))
+            self._client = anthropic.Anthropic(api_key=os.environ.get(self.api_key_env) or "via-gateway",
+                                               base_url=self.base_url)
         return self._client
 
     def chat(self, messages: list[Message], system: str | None = None) -> str:

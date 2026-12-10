@@ -20,15 +20,18 @@ class Answer:
 
 
 class Router:
-    def __init__(self, mode: str, local: Provider, cloud: list[Provider], is_online: Callable[[], bool]):
+    def __init__(self, mode: str, local: Provider, cloud: list[Provider], is_online: Callable[[], bool],
+                 force_private: bool = False, on_answer: Callable[[Answer], None] | None = None):
         self.mode = mode
+        self.force_private = force_private  # organization policy: nothing leaves the machine
+        self.on_answer = on_answer          # audit hook
         self.local = local
         self.cloud = cloud
         self.is_online = is_online
 
     def candidates(self, private: bool = False, prefer: str | None = None) -> list[Provider]:
         """Ordered list of providers to try. private=True never leaves the machine."""
-        if private or self.mode == "offline_only":
+        if private or self.force_private or self.mode == "offline_only":
             return [self.local]
         cloud = [p for p in self.cloud if p.available()]
         if prefer:
@@ -43,7 +46,10 @@ class Router:
         errors = []
         for provider in self.candidates(private, prefer):
             try:
-                return Answer(provider.chat(messages, SYSTEM_PROMPT), provider.name, provider.is_local)
+                answer = Answer(provider.chat(messages, SYSTEM_PROMPT), provider.name, provider.is_local)
+                if self.on_answer:
+                    self.on_answer(answer)
+                return answer
             except ProviderError as e:
                 errors.append(f"{provider.name}: {e}")
         raise ProviderError("no provider could answer: " + "; ".join(errors))

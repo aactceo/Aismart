@@ -1,4 +1,8 @@
-"""Configuration: /etc/nour/ai.toml, overridden by ~/.config/nour/ai.toml."""
+"""Configuration: /etc/nour/ai.toml, overridden by ~/.config/nour/ai.toml.
+
+On a managed (enterprise) machine /etc/nour/policy.toml is applied last: what it sets cannot be
+changed by users. It uses the same sections as ai.toml plus [organization] and [policy]; see
+enterprise.py for how it arrives (signed by the organization, pulled by nour-enterprise)."""
 from __future__ import annotations
 
 import os
@@ -7,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 SYSTEM_CONFIG = Path("/etc/nour/ai.toml")
+POLICY = Path("/etc/nour/policy.toml")
 USER_CONFIG = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "nour" / "ai.toml"
 
 # How requests are routed:
@@ -45,6 +50,15 @@ class Config:
     auto_classify: bool = True
     classify_per_scan: int = 50
     min_similarity: float = 0.45
+    # Set only by an organization policy:
+    organization: dict = field(default_factory=dict)  # {"name": ..., "support": ...}
+    force_private: bool = False                       # every request stays on the machine
+    audit: bool = False                               # log cloud use (no content) on the machine
+    locked: list[str] = field(default_factory=list)   # sections the policy fixed, for the UI
+
+    @property
+    def managed(self) -> bool:
+        return bool(self.organization)
 
 
 def _merge(cfg: Config, data: dict) -> Config:
@@ -76,10 +90,36 @@ def _merge(cfg: Config, data: dict) -> Config:
     return cfg
 
 
-def load(paths: list[Path] | None = None) -> Config:
+POLICY_SECTIONS = {"organization", "policy", "ai", "local", "cloud", "network", "updates", "archive"}
+
+
+def apply_policy(cfg: Config, policy: dict) -> Config:
+    """Apply an organization policy on top of everything else."""
+    unknown = set(policy) - POLICY_SECTIONS
+    if unknown:
+        raise ValueError(f"unknown policy sections: {sorted(unknown)}")
+    cfg = _merge(cfg, {k: v for k, v in policy.items() if k not in ("organization", "policy")})
+    org = policy.get("organization", {})
+    cfg.organization = {"name": str(org.get("name", "")) or "?", "support": str(org.get("support", ""))}
+    rules = policy.get("policy", {})
+    cfg.force_private = bool(rules.get("force_private", False))
+    cfg.audit = bool(rules.get("audit", False))
+    if "allowed_cloud" in rules:  # also removes providers a user added in their own ai.toml
+        allowed = set(rules["allowed_cloud"])
+        cfg.cloud = [c for c in cfg.cloud if c.name in allowed]
+    if cfg.force_private or cfg.mode == "offline_only":
+        cfg.cloud = []
+    cfg.locked = sorted(k for k in policy if k not in ("organization",)) + (["private"] if cfg.force_private else [])
+    return cfg
+
+
+def load(paths: list[Path] | None = None, policy_path: Path | None = POLICY) -> Config:
     cfg = Config()
     for path in paths if paths is not None else [SYSTEM_CONFIG, USER_CONFIG]:
         if path.is_file():
             with path.open("rb") as fh:
                 cfg = _merge(cfg, tomllib.load(fh))
+    if policy_path is not None and policy_path.is_file():
+        with policy_path.open("rb") as fh:
+            cfg = apply_policy(cfg, tomllib.load(fh))
     return cfg

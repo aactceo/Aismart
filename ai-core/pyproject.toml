@@ -13,6 +13,7 @@ nour = "nour_ai.cli:main"
 nour-aid = "nour_ai.daemon:main"
 nour-hub = "nour_ai.hub.window:main"
 nour-release = "nour_ai.release:main"
+nour-enterprise = "nour_ai.enterprise:main"
 
 [build-system]
 requires = ["setuptools>=68"]

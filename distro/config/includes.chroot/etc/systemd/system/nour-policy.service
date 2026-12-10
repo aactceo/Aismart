@@ -1,0 +1,12 @@
+[Unit]
+Description=Nour: fetch and apply the organization policy
+Documentation=man:nour-enterprise(1)
+ConditionPathExists=/etc/nour/enterprise.toml
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nour-enterprise apply
+# Offline or a rejected policy is not a failure of the machine: the current policy stays.
+SuccessExitStatus=1
