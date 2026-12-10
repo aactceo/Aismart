@@ -141,6 +141,8 @@ jobs:
           fi
 
       - name: Publish release
+        id: publish
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.ver.outputs.tag }}
@@ -191,3 +193,20 @@ jobs:
             --title "Nour OS ${TAG}" --notes-file notes.md $flags \
             "$NAME".iso.part* SHA256SUMS preview-*.png nour-ai_*.deb \
             $( [ -e boot-log.txt ] && echo boot-log.txt ) $( [ -e manifest.json.sig ] && echo manifest.json manifest.json.sig )
+
+      # If the release cannot be created (most often: Settings -> Actions -> General ->
+      # Workflow permissions is "Read"), keep the build as a downloadable artifact instead.
+      - name: Keep the ISO as an artifact (release failed)
+        if: steps.publish.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nour-os-iso
+          path: out/
+          retention-days: 14
+          compression-level: 0
+
+      - name: Report release failure
+        if: steps.publish.outcome == 'failure'
+        run: |
+          echo "::error::Could not create the GitHub release. If the log says 'Resource not accessible by integration', enable Settings -> Actions -> General -> Workflow permissions -> Read and write permissions. The ISO is saved as the 'nour-os-iso' artifact of this run."
+          exit 1
