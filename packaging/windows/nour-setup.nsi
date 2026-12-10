@@ -17,13 +17,14 @@ OutFile "${OUTFILE}"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 ShowInstDetails show
-BrandingText "Nour OS"
+BrandingText "Nour OS - developed by a.altarawneh"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey /LANG=1033 "ProductName" "Nour OS"
 VIAddVersionKey /LANG=1033 "FileDescription" "Nour OS setup for Windows (VirtualBox)"
 VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
-VIAddVersionKey /LANG=1033 "LegalCopyright" "Nour OS project"
+VIAddVersionKey /LANG=1033 "CompanyName" "a.altarawneh"
+VIAddVersionKey /LANG=1033 "LegalCopyright" "Nour OS (c) a.altarawneh"
 
 DirText "Nour OS (about 6 GB) will be downloaded to this folder, verified, and started in a VirtualBox virtual machine. The virtual machine's disk (up to 40 GB) is kept in the same folder.$\r$\nIf VirtualBox is not installed, you will be asked to install it. 16 GB RAM recommended." \
   "Download and virtual machine folder" "Browse..."

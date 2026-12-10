@@ -1,6 +1,7 @@
 [project]
 name = "nour-ai"
-version = "0.5.0"
+version = "0.6.0"
+authors = [{ name = "a.altarawneh" }]
 description = "Nour OS AI core: offline-first assistant, cloud routing and update notifier"
 requires-python = ">=3.11"
 dependencies = ["cryptography>=41"]

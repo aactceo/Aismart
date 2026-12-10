@@ -108,6 +108,7 @@ function renderStatus(s) {
 
   renderUpdates(s.updates || {});
   renderFacts(svc, s.mode);
+  renderAbout(s);
   renderManaged(svc);
   fillProfile(s.profile || {});
 }
@@ -145,6 +146,12 @@ function renderFacts(svc, mode) {
     ["internet", t(svc.online ? "connected" : "disconnected")],
   ];
   for (const [k, v] of rows) dl.append(h("dt", {}, t(k)), h("dd", {}, v));
+}
+
+function renderAbout(status) {
+  $("#about-facts").replaceChildren(
+    h("dt", {}, t("version")), h("dd", {}, h("bdi", {}, status.version || "-")),
+    h("dt", {}, t("developer")), h("dd", {}, h("bdi", {}, status.developer || "a.altarawneh")));
 }
 
 // An organization policy: show who manages the machine, and lock what the policy fixed.

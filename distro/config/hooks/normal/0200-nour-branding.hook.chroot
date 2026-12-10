@@ -1,0 +1,10 @@
+#!/bin/sh
+# Nour boot splash (Plymouth) instead of Debian's, in the live system and after installation.
+set -e
+if command -v plymouth-set-default-theme >/dev/null 2>&1 && [ -f /usr/share/plymouth/themes/nour/nour.plymouth ]; then
+  plymouth-set-default-theme nour
+  update-initramfs -u -k all
+  echo "Plymouth theme: $(plymouth-set-default-theme)"
+else
+  echo "WARNING: plymouth not installed: boot splash not changed" >&2
+fi

@@ -26,10 +26,28 @@ lb config \
   --bootappend-live "boot=live components quiet splash locales=ar_SA.UTF-8 keyboard-layouts=us,ara keyboard-options=grp:alt_shift_toggle" \
   --iso-application "Nour OS" \
   --iso-volume "NOUR_OS" \
-  --iso-publisher "Nour OS project" \
+  --iso-publisher "Nour OS by a.altarawneh" \
   --memtest none
 
 cp -a "$HERE/config/." config/
+
+# Nour boot menu: live-build's own boot templates, with Nour's artwork and names
+# instead of Debian's (the GRUB menu on UEFI and the isolinux menu on BIOS).
+LB_BOOT=/usr/share/live/build/bootloaders
+if [ -d "$LB_BOOT" ]; then
+  mkdir -p config/bootloaders
+  cp -a "$LB_BOOT/." config/bootloaders/
+  SPLASH_B64="$(base64 -w0 "$HERE/branding/boot-splash.png")"
+  find config/bootloaders -name 'splash.png' -exec cp "$HERE/branding/boot-splash.png" {} \;
+  # live-build renders splash.svg.in into splash.png: make that render Nour's picture.
+  find config/bootloaders -name 'splash.svg.in' | while read -r f; do
+    printf '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="600" viewBox="0 0 800 600"><image width="800" height="600" xlink:href="data:image/png;base64,%s"/></svg>\n' "$SPLASH_B64" > "$f"
+  done
+  grep -rlI 'Live system' config/bootloaders | xargs -r sed -i 's/Live system/Nour OS/g'
+  echo "Boot menu: Nour artwork in $(find config/bootloaders -name 'splash.*' | wc -l) places"
+else
+  echo "WARNING: $LB_BOOT not found: the boot menu keeps live-build's default look" >&2
+fi
 
 # Check every listed package against the Debian archive now, not an hour into the build.
 # Missing ones are dropped with a warning; many missing means something is wrong: stop.
@@ -96,3 +114,10 @@ if command -v xorriso >/dev/null; then
   [ "$want" = "$got" ] || { echo "ERROR: the live filesystem in the ISO is incomplete; use smaller models (NOUR_LOCAL_MODEL)" >&2; exit 1; }
 fi
 du -sh "$INC/usr/share/ollama/models"
+
+# Keep a copy of the boot menu picture that is really in the ISO (shown with the release).
+if command -v xorriso >/dev/null; then
+  xorriso -osirrox on -indev "$ISO" -extract /boot/grub/splash.png "$WORK/boot-menu.png" >/dev/null 2>&1 \
+    || xorriso -osirrox on -indev "$ISO" -extract /isolinux/splash.png "$WORK/boot-menu.png" >/dev/null 2>&1 || true
+  [ -s "$WORK/boot-menu.png" ] && echo "boot menu picture: $WORK/boot-menu.png"
+fi

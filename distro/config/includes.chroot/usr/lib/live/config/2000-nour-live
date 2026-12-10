@@ -1,0 +1,31 @@
+#!/bin/sh
+# live-config: the live session (USB / virtual machine preview) never locks or blanks the
+# screen: there is no password to unlock it and nothing to protect. Installed systems keep
+# the normal KDE defaults, because Calamares creates their users from /etc/skel.
+set -e
+USER_NAME="${LIVE_USERNAME:-user}"
+HOME_DIR="$(getent passwd "$USER_NAME" | cut -d: -f6)" || exit 0
+[ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ] || exit 0
+mkdir -p "$HOME_DIR/.config"
+cat > "$HOME_DIR/.config/kscreenlockerrc" <<'CONF'
+[Daemon]
+Autolock=false
+LockOnResume=false
+Timeout=0
+CONF
+cat > "$HOME_DIR/.config/powerdevilrc" <<'CONF'
+[AC][Display]
+DimDisplayWhenIdle=false
+TurnOffDisplayWhenIdle=false
+
+[AC][SuspendAndShutdown]
+AutoSuspendAction=0
+
+[Battery][Display]
+DimDisplayWhenIdle=false
+TurnOffDisplayWhenIdle=false
+
+[Battery][SuspendAndShutdown]
+AutoSuspendAction=0
+CONF
+chown -R "$USER_NAME:" "$HOME_DIR/.config"

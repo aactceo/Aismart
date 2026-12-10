@@ -1,0 +1,69 @@
+# Nour OS boot splash: logo, a progress bar, and prompts (disk password, messages).
+Window.SetBackgroundTopColor(0.14, 0.20, 0.27);
+Window.SetBackgroundBottomColor(0.06, 0.08, 0.11);
+
+cx = Window.GetX() + Window.GetWidth() / 2;
+cy = Window.GetY() + Window.GetHeight() / 2;
+
+logo.image = Image("logo.png");
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetPosition(cx - logo.image.GetWidth() / 2, cy - logo.image.GetHeight() / 2 - 40, 1);
+
+bar.width = 240;
+bar.y = cy + logo.image.GetHeight() / 2;
+track.image = Image("bar-track.png").Scale(bar.width, 4);
+track.sprite = Sprite(track.image);
+track.sprite.SetPosition(cx - bar.width / 2, bar.y, 2);
+fill.base = Image("bar-fill.png");
+fill.sprite = Sprite();
+fill.sprite.SetPosition(cx - bar.width / 2, bar.y, 3);
+
+fun progress_callback(duration, progress) {
+  w = Math.Int(bar.width * progress);
+  if (w < 4) w = 4;
+  fill.sprite.SetImage(fill.base.Scale(w, 4));
+}
+Plymouth.SetBootProgressFunction(progress_callback);
+
+# ---- prompts (encrypted disk password, questions)
+prompt.sprite = Sprite();
+entry.sprite = Sprite();
+
+fun display_normal_callback() {
+  prompt.sprite.SetOpacity(0);
+  entry.sprite.SetOpacity(0);
+}
+
+fun display_password_callback(text, bullets) {
+  t = text;
+  if (t == "") t = "Password";
+  prompt.sprite.SetImage(Image.Text(t, 0.96, 0.94, 0.89));
+  prompt.sprite.SetPosition(cx - prompt.sprite.GetImage().GetWidth() / 2, bar.y + 30, 4);
+  prompt.sprite.SetOpacity(1);
+  stars = "";
+  for (i = 0; i < bullets; i++) stars += "•";
+  if (stars == "") stars = " ";
+  entry.sprite.SetImage(Image.Text(stars, 0.88, 0.64, 0.23));
+  entry.sprite.SetPosition(cx - entry.sprite.GetImage().GetWidth() / 2, bar.y + 60, 4);
+  entry.sprite.SetOpacity(1);
+}
+
+fun display_question_callback(text, value) {
+  prompt.sprite.SetImage(Image.Text(text, 0.96, 0.94, 0.89));
+  prompt.sprite.SetPosition(cx - prompt.sprite.GetImage().GetWidth() / 2, bar.y + 30, 4);
+  prompt.sprite.SetOpacity(1);
+  entry.sprite.SetImage(Image.Text(value + " ", 0.88, 0.64, 0.23));
+  entry.sprite.SetPosition(cx - entry.sprite.GetImage().GetWidth() / 2, bar.y + 60, 4);
+  entry.sprite.SetOpacity(1);
+}
+
+message.sprite = Sprite();
+fun message_callback(text) {
+  message.sprite.SetImage(Image.Text(text, 0.66, 0.71, 0.76));
+  message.sprite.SetPosition(cx - message.sprite.GetImage().GetWidth() / 2, Window.GetY() + Window.GetHeight() - 50, 4);
+}
+
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+Plymouth.SetDisplayQuestionFunction(display_question_callback);
+Plymouth.SetMessageFunction(message_callback);

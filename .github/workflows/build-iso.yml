@@ -90,6 +90,7 @@ jobs:
         run: |
           mkdir -p out
           mv distro/work/*.iso "out/${{ steps.ver.outputs.name }}.iso"
+          mkdir -p preview/ar && cp distro/work/boot-menu.png preview/ar/boot-menu.png 2>/dev/null || true
           cp distro/work/config/packages.chroot/nour-ai_*.deb out/   # the update package
           sudo rm -rf distro/work   # free the chroot before booting the ISO
           cd out && sha256sum *.iso > SHA256SUMS && cat SHA256SUMS && ls -lh
@@ -103,7 +104,7 @@ jobs:
 
       - name: Boot preview (Arabic)
         continue-on-error: true
-        run: PREVIEW_LANG=ar distro/preview/boot-preview.sh "out/${{ steps.ver.outputs.name }}.iso" preview/ar 45 90 150 240 330 450
+        run: PREVIEW_LANG=ar distro/preview/boot-preview.sh "out/${{ steps.ver.outputs.name }}.iso" preview/ar 25 45 90 150 240 330 450
 
       - name: Boot preview (English)
         continue-on-error: true
@@ -196,6 +197,9 @@ jobs:
           Check the result against SHA256SUMS. The \`preview-*.png\` screenshots were taken automatically by booting this build in a VM.
 
           Parts: ${parts}
+
+          ---
+          تطوير / Developed by: **a.altarawneh**
           EOF
           flags=""; [ "$PRE" = true ] && flags="--prerelease"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
@@ -217,5 +221,5 @@ jobs:
       - name: Report release failure
         if: steps.publish.outcome == 'failure'
         run: |
-          echo "::error::Could not create the GitHub release. If the log says 'Resource not accessible by integration', enable Settings -> Actions -> General -> Workflow permissions -> Read and write permissions. The ISO is saved as the 'nour-os-iso' artifact of this run."
+          echo "::error::Could not create the GitHub release. The ISO is saved as the 'nour-os-iso' artifact of this run: publish it with Actions -> Publish release -> Run workflow (leave the fields empty)."
           exit 1

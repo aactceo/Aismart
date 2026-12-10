@@ -25,7 +25,7 @@ if [ -w /dev/kvm ]; then ACCEL=(-enable-kvm -cpu host); echo "using KVM"; else e
 
 qemu-system-x86_64 "${ACCEL[@]}" -m 6144 -smp 4 \
   -cdrom "$ISO" -kernel "$TMP/vmlinuz" -initrd "$TMP/initrd" \
-  -append "boot=live components locales=$LOCALE keyboard-layouts=us,ara console=tty0 console=ttyS0,115200 systemd.journald.forward_to_console=1" \
+  -append "boot=live components splash plymouth.ignore-serial-consoles locales=$LOCALE keyboard-layouts=us,ara console=tty0 console=ttyS0,115200 systemd.journald.forward_to_console=1" \
   -vga virtio -display none -nic user \
   -monitor "unix:$TMP/mon,server,nowait" -serial "file:$OUT/boot-serial.log" \
   -daemonize -pidfile "$TMP/qemu.pid"

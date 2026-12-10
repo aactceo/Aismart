@@ -20,6 +20,10 @@ system-config-printer
 sane-utils
 bluez
 pipewire-audio
+# Boot splash (Nour theme)
+plymouth
+plymouth-label
+
 # Network
 network-manager
 # Office work
