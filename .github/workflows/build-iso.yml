@@ -1,0 +1,33 @@
+name: build-iso
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install anthropic
+      - run: python -m unittest discover -s tests -v
+        working-directory: ai-core
+
+  iso:
+    needs: test
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y live-build curl zstd ca-certificates
+      - run: ./distro/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nour-os-iso
+          path: distro/work/*.iso

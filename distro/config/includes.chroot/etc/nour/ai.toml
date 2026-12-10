@@ -1,0 +1,36 @@
+# Nour OS AI configuration. Per-user overrides: ~/.config/nour/ai.toml
+
+[ai]
+# offline_only : nothing leaves the machine (government and sensitive environments)
+# prefer_local : local model first, cloud when asked or when the local model fails
+# prefer_cloud : cloud when online, local model when offline
+mode = "prefer_local"
+
+[local]
+url = "http://127.0.0.1:11434"
+model = "qwen2.5:3b"
+
+[[cloud]]
+name = "claude"
+kind = "claude"
+model = "claude-opus-5-5"
+api_key_env = "ANTHROPIC_API_KEY"
+
+# Any service with a chat-completions style endpoint can be added the same way:
+# [[cloud]]
+# name = "my-provider"
+# kind = "openai_compatible"
+# model = "model-name"
+# base_url = "https://api.example.com/v1"
+# api_key_env = "MY_PROVIDER_API_KEY"
+
+[network]
+check_hosts = ["1.1.1.1:443", "8.8.8.8:443"]
+check_interval = 30
+
+[updates]
+manifest_url = "https://updates.nour-os.example/stable/manifest.json"
+auto_download = true
+
+[api]
+listen = "127.0.0.1:8765"

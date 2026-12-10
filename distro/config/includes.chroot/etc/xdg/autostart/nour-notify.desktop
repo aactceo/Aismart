@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Nour update notifications
+Name[ar]=إشعارات تحديث نور
+Exec=nour notify-watch
+NoDisplay=true
+X-KDE-autostart-phase=2

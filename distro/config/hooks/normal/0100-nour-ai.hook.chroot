@@ -1,0 +1,16 @@
+#!/bin/sh
+set -e
+sed -i 's/^# *ar_SA.UTF-8/ar_SA.UTF-8/; s/^# *en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+locale-gen
+
+python3 -m venv /opt/nour/venv
+/opt/nour/venv/bin/pip install --no-cache-dir "/opt/nour/ai-core[claude]"
+ln -sf /opt/nour/venv/bin/nour /usr/local/bin/nour
+ln -sf /opt/nour/venv/bin/nour-aid /usr/local/bin/nour-aid
+
+id ollama >/dev/null 2>&1 || useradd --system --home /usr/share/ollama --shell /usr/sbin/nologin ollama
+chown -R ollama:ollama /usr/share/ollama
+install -d -m 0755 /var/lib/nour /var/cache/nour
+install -m 0600 /dev/null /etc/nour/secrets.env
+
+systemctl enable ollama.service nour-ai.service NetworkManager.service cups.service bluetooth.service

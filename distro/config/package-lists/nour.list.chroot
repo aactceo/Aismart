@@ -1,0 +1,44 @@
+# Desktop (base for the Nour shell)
+kde-plasma-desktop
+sddm
+plasma-nm
+konsole
+dolphin
+# Installer
+calamares
+calamares-settings-debian
+# Hardware detection: firmware, printers, scanners, bluetooth, sound
+firmware-linux
+firmware-linux-nonfree
+firmware-misc-nonfree
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+cups
+printer-driver-all
+system-config-printer
+sane-utils
+bluez
+pipewire-audio
+# Network
+network-manager
+# Office work
+libreoffice
+libreoffice-l10n-ar
+# Archiving: OCR (Arabic + English) and full-text search
+tesseract-ocr
+tesseract-ocr-ara
+tesseract-ocr-eng
+ocrmypdf
+recoll
+# Arabic language and fonts
+locales
+fonts-noto
+fonts-noto-core
+fonts-arabeyes
+fonts-kacst
+# AI core runtime
+python3
+python3-venv
+libnotify-bin
+curl

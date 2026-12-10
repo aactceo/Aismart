@@ -1,0 +1,15 @@
+[Unit]
+Description=Nour AI core (assistant, cloud routing, update checks)
+After=ollama.service network.target
+Wants=ollama.service
+
+[Service]
+# Cloud API keys (e.g. ANTHROPIC_API_KEY=...) live here, readable by root only.
+EnvironmentFile=-/etc/nour/secrets.env
+ExecStart=/usr/local/bin/nour-aid
+Restart=always
+StateDirectory=nour
+CacheDirectory=nour
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,20 @@
+[project]
+name = "nour-ai"
+version = "0.1.0"
+description = "Nour OS AI core: offline-first assistant, cloud routing and update notifier"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+claude = ["anthropic>=2.19"]
+
+[project.scripts]
+nour = "nour_ai.cli:main"
+nour-aid = "nour_ai.daemon:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["nour_ai*"]
