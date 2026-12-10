@@ -31,6 +31,24 @@ lb config \
 
 cp -a "$HERE/config/." config/
 
+# Check every listed package against the Debian archive now, not an hour into the build.
+# Missing ones are dropped with a warning; many missing means something is wrong: stop.
+if [ -f /etc/apt/sources.list.d/debian.sources ]; then
+  sed -i 's/^Components: main$/Components: main contrib non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources
+  apt-get update -qq
+  missing=()
+  for list in config/package-lists/*.list.chroot; do
+    for pkg in $(grep -vE '^\s*(#|$)' "$list"); do
+      [ -n "$(apt-cache policy "$pkg" 2>/dev/null | awk '/Candidate:/ && $2 != "(none)"')" ] || missing+=("$pkg")
+    done
+    for pkg in "${missing[@]}"; do sed -i "/^${pkg}\$/d" "$list"; done
+  done
+  if [ ${#missing[@]} -gt 0 ]; then
+    echo "WARNING: not in Debian trixie, left out of the ISO: ${missing[*]}" >&2
+    [ ${#missing[@]} -le 3 ] || { echo "ERROR: too many missing packages" >&2; exit 1; }
+  fi
+fi
+
 # Public keys trusted to sign Nour updates (the private keys never enter this repository).
 mkdir -p config/includes.chroot/etc/nour/keys
 cp "$HERE"/keys/*.pub config/includes.chroot/etc/nour/keys/ 2>/dev/null || echo "WARNING: no update signing key in distro/keys: Nour updates will be refused"

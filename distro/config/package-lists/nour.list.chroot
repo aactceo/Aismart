@@ -37,7 +37,6 @@ locales
 fonts-noto
 fonts-noto-core
 fonts-arabeyes
-fonts-kacst
 # AI core runtime and the Nour Hub window
 python3-pyqt6
 python3-pyqt6.qtwebengine
@@ -55,7 +54,6 @@ hunspell-en-us
 aspell-ar
 mythes-en-us
 hyphen-en-us
-libreoffice-help-ar
 libreoffice-help-en-us
 firefox-esr
 firefox-esr-l10n-ar
