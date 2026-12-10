@@ -1,0 +1,68 @@
+# Publish an ISO that was already built (the "nour-os-iso" artifact of a build run)
+# as a GitHub release, together with NourOS-Setup.exe. No rebuild: about 5 minutes.
+# Run it from the Actions tab -> "Publish release" -> Run workflow.
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Build run ID that holds the nour-os-iso artifact (from the run's URL)"
+        required: true
+        default: "48594676297"
+      tag:
+        description: "Release tag"
+        required: true
+        default: "v0.5.0"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the built ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: nour-os-iso
+          path: out
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: Build NourOS-Setup.exe
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          sudo apt-get install -y -qq nsis >/dev/null
+          EXEVER="${TAG#v}"; [[ "$EXEVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || EXEVER=0.0.0
+          makensis -V2 -DVERSION="$EXEVER" -DTAG="$TAG" -DOUTFILE="$PWD/out/NourOS-Setup.exe" packaging/windows/nour-setup.nsi
+          cd out
+          grep -q NourOS-Setup.exe SHA256SUMS || sha256sum NourOS-Setup.exe >> SHA256SUMS
+          ls -lh
+          sha256sum -c --ignore-missing SHA256SUMS
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          cd out
+          {
+            echo "**لمستخدمي ويندوز:** نزّل \`NourOS-Setup.exe\` وشغّله؛ سينزّل النظام ويتحقق منه ويشغّله في جهاز افتراضي (VirtualBox) تلقائياً."
+            echo
+            echo "**Windows users:** download and run \`NourOS-Setup.exe\`. It downloads, verifies and starts Nour OS in a VirtualBox virtual machine."
+            echo
+            [ -f notes.md ] && sed 's/^          //' notes.md
+          } > release-notes.md
+          files=$(ls NourOS-Setup.exe *.iso.part* SHA256SUMS preview-*.png nour-ai_*.deb boot-log.txt manifest.json manifest.json.sig 2>/dev/null)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber $files
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Nour OS $TAG" --notes-file release-notes.md --latest $files
+          fi
+          echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/NourOS-Setup.exe"
