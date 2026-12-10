@@ -1,0 +1,8 @@
+# Your details, used by the office assistant for letter signatures.
+# بياناتك التي يستخدمها المساعد المكتبي في توقيع الخطابات.
+[profile]
+name = ""          # الاسم
+job_title = ""     # المسمى الوظيفي
+organization = ""  # الجهة
+phone = ""
+email = ""

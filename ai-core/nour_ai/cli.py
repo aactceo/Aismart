@@ -119,6 +119,33 @@ def _archive_cmd(a):
         arc.close()
 
 
+def cmd_office(a):
+    """Runs in-process as the current user so the file lands in their Documents folder."""
+    import logging
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    from pathlib import Path
+    from .office import assistant, validate
+    from .runtime import build_router
+    out_dir = Path(a.out).expanduser() if a.out else None
+    try:
+        if a.spec:
+            doc = validate(json.loads(Path(a.spec).read_text()))
+            path = assistant.render(doc, out_dir or assistant.documents_dir(), a.format)
+            res = {"path": str(path), "title": doc["title"], "provider": None, "plan": doc}
+        else:
+            if not a.request:
+                sys.exit("اكتب طلبك، مثال: nour office \"اكتب خطاب طلب إجازة\"")
+            res = assistant.create(" ".join(a.request), build_router(config.load()), out_dir, a.format,
+                                   private=a.private, provider=a.provider)
+    except (assistant.OfficeError, ValueError, OSError) as e:
+        sys.exit(f"تعذّر إنشاء المستند: {e}")
+    print(f"تم إنشاء «{res['title']}»: {res['path']}")
+    if a.show_plan:
+        print(json.dumps(res["plan"], ensure_ascii=False, indent=2))
+    if a.open and shutil.which("xdg-open"):
+        subprocess.Popen(["xdg-open", res["path"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="nour", description="Nour OS assistant")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -146,6 +173,17 @@ def main(argv=None):
     arc.add_parser("stats", help="index statistics")
     for p_ in arc.choices.values():
         p_.set_defaults(func=_archive_cmd)
+    s = sub.add_parser("office", help="write a letter, memo, report or spreadsheet from a request")
+    s.add_argument("request", nargs="*")
+    s.add_argument("-f", "--format", default="native", choices=["native", "office", "pdf"],
+                   help="native = ODT/ODS, office = DOCX/XLSX, pdf")
+    s.add_argument("-o", "--out", help="output folder (default: Documents)")
+    s.add_argument("--open", action="store_true", help="open the file when done")
+    s.add_argument("--private", action="store_true", help="keep this request on this machine")
+    s.add_argument("--provider", help="preferred cloud provider, e.g. claude")
+    s.add_argument("--spec", help="build from a saved JSON plan instead of a request")
+    s.add_argument("--show-plan", action="store_true")
+    s.set_defaults(func=cmd_office)
     s = sub.add_parser("notify-watch")
     s.add_argument("--interval", type=int, default=60)
     s.add_argument("--once", action="store_true")

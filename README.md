@@ -58,6 +58,18 @@ nour archive stats
 ```
 الفهرسة تعمل تلقائياً كل 15 دقيقة، والسؤال يبقى على الجهاز ما لم تضف `--provider claude`.
 
+### المساعد المكتبي
+```bash
+nour office "اكتب خطاب طلب إجازة سنوية لمدير الموارد البشرية من 20 إلى 30 ديسمبر"
+```
+```bash
+nour office -f office "جدول مصروفات ديسمبر: إيجار 12000، كهرباء 450، قرطاسية 380 مع الإجمالي"
+```
+```bash
+nour office -f pdf --open "تقرير موجز عن أداء المبيعات في الربع الرابع"
+```
+`-f native` ينتج ODT/ODS (الافتراضي)، و`-f office` ينتج DOCX/XLSX، و`-f pdf` ينتج PDF. اكتب اسمك ووظيفتك في `~/.config/nour/profile.toml` ليظهرا في التوقيع.
+
 لتفعيل Claude، أضف المفتاح إلى `/etc/nour/secrets.env`:
 ```
 ANTHROPIC_API_KEY=...
