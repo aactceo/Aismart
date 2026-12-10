@@ -58,7 +58,7 @@ jobs:
             echo
             [ -f notes.md ] && sed 's/^          //' notes.md
           } > release-notes.md
-          files=$(ls NourOS-Setup.exe *.iso.part* SHA256SUMS preview-*.png nour-ai_*.deb boot-log.txt manifest.json manifest.json.sig 2>/dev/null)
+          files=$(ls NourOS-Setup.exe *.iso.part* SHA256SUMS preview-*.png nour-ai_*.deb boot-log.txt manifest.json manifest.json.sig 2>/dev/null || true)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber $files
           else
