@@ -58,7 +58,7 @@ const STRINGS = {
     list_sep: "، ",
     managed_by: "تديره: {o}", managed: "الإدارة", locked_note: "مقفل بسياسة الجهة",
     support: "الدعم الفني",
-    about: "حول نور", version: "الإصدار", developer: "تطوير",
+    about: "حول نور", version: "الإصدار", developer: "تطوير", license: "الترخيص",
   },
   en: {
     app: "Nour", sections: "Sections",
@@ -114,7 +114,7 @@ const STRINGS = {
     list_sep: ", ",
     managed_by: "Managed by {o}", managed: "Management", locked_note: "Locked by your organization",
     support: "Support",
-    about: "About Nour", version: "Version", developer: "Developed by",
+    about: "About Nour", version: "Version", developer: "Developed by", license: "License",
   },
 };
 

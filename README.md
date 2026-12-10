@@ -107,6 +107,11 @@ ANTHROPIC_API_KEY=...
 ثم أعد تشغيل الخدمة: `sudo systemctl restart nour-ai`
 
 ## المطوّر / Developer
-نظام نور من تصميم وتطوير **a.altarawneh**.
+نظام نور من تصميم وتطوير **أشرف الطراونة (a.altarawneh)**.
 
-Nour OS is designed and developed by **a.altarawneh**.
+Nour OS is designed and developed by **Ashraf Al Tarawneh (a.altarawneh)**.
+
+## الترخيص / License
+نور مرخّص بترخيص **Apache 2.0** (انظر [LICENSE](LICENSE) و[NOTICE](NOTICE)). يحق لك استخدامه وتعديله وتوزيعه، بما في ذلك الاستخدام التجاري، مع الإبقاء على إشعار الحقوق. أما اسم «نور» وشعاره فلا يشملهما الترخيص. للمساهمة انظر [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Nour is licensed under the **Apache License 2.0** (see [LICENSE](LICENSE) and [NOTICE](NOTICE)). You may use, modify and distribute it, commercially too, keeping the copyright notice. The name "Nour" and its logo are not covered by the license. To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).

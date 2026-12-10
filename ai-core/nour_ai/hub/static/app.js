@@ -151,7 +151,8 @@ function renderFacts(svc, mode) {
 function renderAbout(status) {
   $("#about-facts").replaceChildren(
     h("dt", {}, t("version")), h("dd", {}, h("bdi", {}, status.version || "-")),
-    h("dt", {}, t("developer")), h("dd", {}, h("bdi", {}, status.developer || "a.altarawneh")));
+    h("dt", {}, t("developer")), h("dd", {}, h("bdi", {}, status.developer || "a.altarawneh")),
+    h("dt", {}, t("license")), h("dd", {}, h("bdi", {}, status.license || "Apache-2.0")));
 }
 
 // An organization policy: show who manages the machine, and lock what the policy fixed.

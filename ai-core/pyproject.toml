@@ -1,7 +1,8 @@
 [project]
 name = "nour-ai"
-version = "0.6.1"
-authors = [{ name = "a.altarawneh" }]
+version = "0.6.2"
+authors = [{ name = "Ashraf Al Tarawneh (a.altarawneh)" }]
+license = { text = "Apache-2.0" }
 description = "Nour OS AI core: offline-first assistant, cloud routing and update notifier"
 requires-python = ">=3.11"
 dependencies = ["cryptography>=41"]

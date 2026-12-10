@@ -1,0 +1,16 @@
+Nour OS
+Copyright 2026 Ashraf Al Tarawneh (a.altarawneh)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The names "Nour", "نور" and "Nour OS", and the Nour logo and artwork, identify
+this project and its developer. As section 6 of the license says, the license
+grants no permission to use them, except as reasonable and customary in
+describing where the work comes from. A modified version must not be presented
+as Nour OS.
+
+Nour OS is built on Debian and includes many third-party packages (Linux, KDE
+Plasma, Ollama, Tesseract and others). Each keeps its own license; see
+/usr/share/doc/*/copyright on an installed system. AI models downloaded into
+the system (for example the language and embedding models) are distributed
+under their own licenses, not under this one.

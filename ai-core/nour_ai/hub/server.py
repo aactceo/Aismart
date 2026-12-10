@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .. import __author__, __version__, config
+from .. import __author__, __license__, __version__, config
 from ..office import assistant
 
 log = logging.getLogger("nour.hub")
@@ -74,7 +74,7 @@ class Hub:
         upd = self._daemon("/updates", timeout=3)
         with self.lock:
             stats = self.archive.stats()
-        return {"version": __version__, "developer": __author__, "service": svc, "updates": upd, "archive": stats,
+        return {"version": __version__, "developer": __author__, "license": __license__, "service": svc, "updates": upd, "archive": stats,
                 "profile": self.profile(), "mode": self.cfg.mode, "language": self.language()}
 
     def chat(self, body: dict) -> dict:
