@@ -25,7 +25,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Nour OS project"
 
 Section
   MessageBox MB_OKCANCEL|MB_ICONINFORMATION \
-    "نور ${VERSION}$\r$\n$\r$\nسيُنزَّل النظام (نحو 6GB) إلى مجلد المستندات\Nour، ويُتحقق من سلامته،$\r$\nثم يُشغَّل في جهاز افتراضي عبر VirtualBox (يُعرض عليك تثبيته إن لم يكن موجودًا).$\r$\nالمطلوب: نحو 50GB مساحة فارغة، و16GB ذاكرة يُفضَّل.$\r$\n$\r$\nNour OS ${VERSION} will be downloaded (about 6 GB) to Documents\Nour, verified,$\r$\nand started in a VirtualBox virtual machine (you will be offered to install VirtualBox if needed).$\r$\nNeeds about 50 GB free disk space; 16 GB RAM recommended." \
+    "Nour OS ${VERSION}$\r$\n$\r$\nThis will download Nour OS (about 6 GB) to Documents\Nour, verify it,$\r$\nand start it in a VirtualBox virtual machine.$\r$\nIf VirtualBox is not installed, you will be asked to install it.$\r$\n$\r$\nRequirements: about 50 GB free disk space; 16 GB RAM recommended.$\r$\n$\r$\nClick OK to continue." \
     IDOK go
   Abort
 go:
@@ -36,6 +36,10 @@ go:
     StrCpy $0 ""
     Goto +2
   StrCpy $0 '-Tag "${TAG}"'
-  ExecWait '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\run-on-windows.ps1" -Pause $0' $1
+  ; NSIS is 32-bit: use Sysnative to start the 64-bit PowerShell on 64-bit Windows.
+  StrCpy $2 "$WINDIR\Sysnative\WindowsPowerShell\v1.0\powershell.exe"
+  IfFileExists "$2" +2 0
+    StrCpy $2 "$SYSDIR\WindowsPowerShell\v1.0\powershell.exe"
+  ExecWait '"$2" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\run-on-windows.ps1" -Pause $0' $1
   SetOutPath "$TEMP"
 SectionEnd
