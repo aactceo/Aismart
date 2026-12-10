@@ -108,8 +108,17 @@ try {
 # ---------------------------------------------------------------- virtual machine
 $exists = (& $VBox list vms) -match [regex]::Escape("`"$VmName`"")
 if (-not $exists) {
+  # A VM removed from VirtualBox can leave its folder behind; VirtualBox then refuses
+  # to create one with the same name. Keep the old files aside instead of deleting them.
+  $leftover = Join-Path (Join-Path $Folder "VM") $VmName
+  if (Test-Path $leftover) {
+    $aside = "$leftover (old $(Get-Date -Format yyyyMMdd-HHmmss))"
+    Say "Moving the files of an earlier '$VmName' aside: $aside"
+    Move-Item -LiteralPath $leftover -Destination $aside
+  }
   Say "Creating VM '$VmName'"
   & $VBox createvm --name $VmName --ostype Debian_64 --basefolder (Join-Path $Folder "VM") --register | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "VirtualBox could not create the VM '$VmName' (see the messages above)" }
   & $VBox modifyvm $VmName --memory $MemoryMB --cpus $Cpus --firmware efi --graphicscontroller vmsvga --vram 128 `
       --nic1 nat --mouse usbtablet --clipboard-mode bidirectional --ioapic on | Out-Null
   $vmDir = Split-Path ((& $VBox showvminfo $VmName --machinereadable | Select-String '^CfgFile=').ToString().Split('"')[1])
@@ -123,5 +132,6 @@ if (-not $exists) {
   & $VBox storageattach $VmName --storagectl SATA --port 1 --device 0 --type dvddrive --medium $isoPath | Out-Null
 }
 & $VBox startvm $VmName --type gui | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "VirtualBox could not start the VM '$VmName' (see the messages above)" }
 Say "Nour OS is starting in VirtualBox. It runs live; choose 'Install Nour' on the desktop to install it to the virtual disk. Switch keyboard layout with Alt+Shift."
 if ($Pause) { Read-Host "`nPress Enter to close" | Out-Null }
