@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+case "$1" in
+  remove)
+    for b in nour nour-aid nour-hub nour-release; do rm -f "/usr/local/bin/$b"; done ;;
+  purge)
+    for b in nour nour-aid nour-hub nour-release; do rm -f "/usr/local/bin/$b"; done
+    rm -rf /opt/nour/venv ;;
+esac
+exit 0

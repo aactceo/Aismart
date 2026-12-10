@@ -1,0 +1,11 @@
+Package: nour-ai
+Version: @VERSION@
+Section: utils
+Priority: optional
+Architecture: all
+Depends: python3 (>= 3.11), python3-venv, python3-cryptography
+Recommends: python3-pyqt6.qtwebengine, libnotify-bin, libreoffice-core, tesseract-ocr-ara
+Maintainer: Nour OS project <noreply@nour-os.invalid>
+Description: Nour AI core: assistant, smart archive, office assistant and hub
+ The nour-aid system service (local and cloud AI, connectivity and signed
+ updates), the nour command, the Nour Hub window and the nour-release tool.

@@ -210,6 +210,58 @@ class ReleaseToolTests(unittest.TestCase):
         self.assertIn("NOT VALID", str(e.exception))
 
 
+class UpdateChannelTests(unittest.TestCase):
+    """The whole path: publish -> mirror -> a machine updating from the mirror, over file:// URLs."""
+
+    def test_publish_mirror_update(self):
+        import contextlib, io, os
+        from unittest import mock
+        from nour_ai import release, signing
+        d = Path(tempfile.mkdtemp())
+        pub, mirror, keys = d / "github", d / "usb", d / "keys"
+        pub.mkdir()
+        deb = pub / "nour-ai_0.6.0_all.deb"
+        deb.write_bytes(b"new nour")
+        url = (pub / "manifest.json").as_uri()
+        with mock.patch.dict(os.environ, {"NOUR_SIGNING_PASSPHRASE": "a long passphrase"}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            release.main(["keygen", "--out", str(keys), "--name", "k"])
+            out.truncate(0); out.seek(0)
+            release.main(["manifest", "--version", "0.6.0", "--notes-en", "New", str(deb)])
+            (pub / "manifest.json").write_text(out.getvalue())
+            self.assertEqual(json.loads(out.getvalue())["components"][0]["url"], deb.name)  # relative
+            release.main(["sign", str(pub / "manifest.json"), "--key", str(keys / "k.key")])
+            release.main(["mirror", "--from", url, "--to", str(mirror), "--keys", str(keys)])
+        self.assertEqual((mirror / deb.name).read_bytes(), b"new nour")
+
+        m = UpdateManager((mirror / "manifest.json").as_uri(), d / "state.json", d / "cache",
+                          current_version="0.5.0", run=lambda *a, **k: type("R", (), {"returncode": 0, "stdout": ""})(),
+                          keys=signing.load_trusted_keys(keys))
+        st = m.check()
+        self.assertEqual((st.nour_available, st.error), ("0.6.0", None))
+        self.assertTrue(st.downloaded)
+        self.assertEqual([p.name for p in m.verified_downloads(st)], [deb.name])
+
+    def test_renew_needs_new_signature(self):
+        import contextlib, io, os
+        from unittest import mock
+        from nour_ai import release
+        d = Path(tempfile.mkdtemp())
+        with mock.patch.dict(os.environ, {"NOUR_SIGNING_PASSPHRASE": "a long passphrase"}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            release.main(["keygen", "--out", str(d), "--name", "k"])
+            out.truncate(0); out.seek(0)
+            release.main(["manifest", "--version", "0.6.0", "--days", "1"])
+            (d / "manifest.json").write_text(out.getvalue())
+            release.main(["sign", str(d / "manifest.json"), "--key", str(d / "k.key")])
+            release.main(["renew", str(d / "manifest.json"), "--days", "30"])
+            self.assertFalse((d / "manifest.json.sig").exists())
+            release.main(["sign", str(d / "manifest.json"), "--key", str(d / "k.key")])
+            out.truncate(0); out.seek(0)
+            release.main(["verify", str(d / "manifest.json"), "--keys", str(d)])
+        self.assertIn("valid: version 0.6.0", out.getvalue())
+
+
 class ConfigTests(unittest.TestCase):
     def test_parse(self):
         p = Path(tempfile.mkdtemp()) / "ai.toml"

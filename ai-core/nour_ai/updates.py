@@ -17,7 +17,7 @@ import urllib.request
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from . import __version__, signing
 
@@ -144,7 +144,9 @@ class UpdateManager:
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         for comp in state.components:
             target = self.cache_dir / component_file(comp)
-            data = self._fetch(comp["url"])
+            # Relative URLs resolve against the manifest's own location, so an organization can
+            # mirror the whole update folder and the signed manifest stays valid.
+            data = self._fetch(urljoin(self.manifest_url, comp["url"]))
             if hashlib.sha256(data).hexdigest() != comp["sha256"]:
                 state.error = f"checksum mismatch for {comp['name']}; file discarded"
                 ok = False

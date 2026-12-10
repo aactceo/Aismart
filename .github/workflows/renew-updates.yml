@@ -1,0 +1,41 @@
+# Re-signs the update manifest of the latest release every month. Nour machines refuse a
+# manifest after its "expires" date (45 days), which stops an attacker from replaying an old
+# signed manifest, so the current one has to be renewed before then.
+name: renew-updates
+
+on:
+  schedule:
+    - cron: "17 3 1 * *"   # 03:17 UTC on the 1st of every month
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Renew and re-sign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOUR_SIGNING_KEY: ${{ secrets.NOUR_SIGNING_KEY }}
+          NOUR_SIGNING_PASSPHRASE: ${{ secrets.NOUR_SIGNING_PASSPHRASE }}
+        run: |
+          if [ -z "$NOUR_SIGNING_KEY" ]; then echo "::warning::No NOUR_SIGNING_KEY secret; nothing to renew."; exit 0; fi
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          mkdir work && cd work
+          if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern manifest.json; then
+            echo "::warning::Release $tag has no manifest.json; nothing to renew."; exit 0
+          fi
+          python -m pip install --quiet ../ai-core
+          key="$RUNNER_TEMP/signing.key"; ( umask 077; printf '%s\n' "$NOUR_SIGNING_KEY" > "$key" )
+          nour-release renew manifest.json --days 45
+          nour-release sign manifest.json --key "$key"
+          rm -f "$key"
+          nour-release verify manifest.json --keys ../distro/keys
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber manifest.json manifest.json.sig
+          echo "Renewed the update manifest of $tag"

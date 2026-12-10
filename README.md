@@ -34,7 +34,7 @@ cat nour-os-*.iso.part* > nour-os.iso
 ## بناء ملف ISO محلياً
 على جهاز بنظام Debian 13 وبصلاحيات المدير:
 ```bash
-sudo apt-get install -y live-build xorriso curl zstd
+sudo apt-get install -y live-build xorriso curl zstd python3-venv
 ```
 ```bash
 sudo ./distro/build.sh

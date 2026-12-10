@@ -34,7 +34,7 @@ class Config:
     cloud: list[CloudProvider] = field(default_factory=list)
     connectivity_hosts: list[str] = field(default_factory=lambda: ["1.1.1.1:443", "8.8.8.8:443"])
     check_interval: int = 30
-    update_manifest_url: str = "https://updates.nour-os.example/stable/manifest.json"
+    update_manifest_url: str = "https://github.com/aactceo/Aismart/releases/latest/download/manifest.json"
     auto_download_updates: bool = True
     update_keys_dir: str = "/etc/nour/keys"
     api_listen: str = "127.0.0.1:8765"

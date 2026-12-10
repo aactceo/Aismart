@@ -82,7 +82,7 @@ jobs:
           sudo docker run --rm --privileged -v "$PWD:/src" -w /src \
             -e NOUR_LOCAL_MODEL -e NOUR_EMBED_MODEL debian:trixie bash -c '
               apt-get update &&
-              apt-get install -y --no-install-recommends live-build xorriso curl zstd ca-certificates &&
+              apt-get install -y --no-install-recommends live-build xorriso curl zstd ca-certificates python3-pip python3-venv &&
               ./distro/build.sh'
           sudo chown -R "$(id -u):$(id -g)" distro/work
 
@@ -90,6 +90,7 @@ jobs:
         run: |
           mkdir -p out
           mv distro/work/*.iso "out/${{ steps.ver.outputs.name }}.iso"
+          cp distro/work/config/packages.chroot/nour-ai_*.deb out/   # the update package
           sudo rm -rf distro/work   # free the chroot before booting the ISO
           cd out && sha256sum *.iso > SHA256SUMS && cat SHA256SUMS && ls -lh
 
@@ -114,6 +115,30 @@ jobs:
         with:
           name: preview-screenshots
           path: preview/
+
+      - name: Signed update manifest
+        env:
+          NOUR_SIGNING_KEY: ${{ secrets.NOUR_SIGNING_KEY }}
+          NOUR_SIGNING_PASSPHRASE: ${{ secrets.NOUR_SIGNING_PASSPHRASE }}
+        run: |
+          if [ -z "$NOUR_SIGNING_KEY" ]; then
+            echo "::warning::No NOUR_SIGNING_KEY secret: the release has no signed update manifest, so installed systems will not be offered this version as an update."
+            exit 0
+          fi
+          python3 -m pip install --quiet ./ai-core
+          key="$RUNNER_TEMP/signing.key"; ( umask 077; printf '%s\n' "$NOUR_SIGNING_KEY" > "$key" )
+          cd out
+          deb=$(ls nour-ai_*.deb)
+          nour-release manifest --version "$(sed -n 's/^version = "\(.*\)"/\1/p' ../ai-core/pyproject.toml)" \
+            --days 45 --notes-ar "إصدار جديد من نور. التفاصيل في صفحة الإصدار على GitHub." \
+            --notes-en "A new Nour release. Details on the GitHub release page." "$deb" > manifest.json
+          nour-release sign manifest.json --key "$key"
+          rm -f "$key"
+          # Machines trust only distro/keys/*.pub: a manifest they would reject is not published.
+          if ! nour-release verify manifest.json --keys ../distro/keys; then
+            echo "::warning::The signing key in the secret does not match distro/keys/*.pub; update manifest not published."
+            rm -f manifest.json manifest.json.sig
+          fi
 
       - name: Publish release
         env:
@@ -164,4 +189,5 @@ jobs:
           flags=""; [ "$PRE" = true ] && flags="--prerelease"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Nour OS ${TAG}" --notes-file notes.md $flags \
-            "$NAME".iso.part* SHA256SUMS preview-*.png $( [ -e boot-log.txt ] && echo boot-log.txt )
+            "$NAME".iso.part* SHA256SUMS preview-*.png nour-ai_*.deb \
+            $( [ -e boot-log.txt ] && echo boot-log.txt ) $( [ -e manifest.json.sig ] && echo manifest.json manifest.json.sig )

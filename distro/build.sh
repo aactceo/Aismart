@@ -53,10 +53,9 @@ fi
 mkdir -p config/includes.chroot/etc/nour/keys
 cp "$HERE"/keys/*.pub config/includes.chroot/etc/nour/keys/ 2>/dev/null || echo "WARNING: no update signing key in distro/keys: Nour updates will be refused"
 
-# AI core source, installed into a venv by the chroot hook.
-mkdir -p config/includes.chroot/opt/nour
-cp -a "$ROOT/ai-core" config/includes.chroot/opt/nour/ai-core
-rm -rf config/includes.chroot/opt/nour/ai-core/tests
+# Nour's AI core as a Debian package: the ISO installs exactly what the update channel ships.
+mkdir -p config/packages.chroot
+"$ROOT/packaging/build-deb.sh" config/packages.chroot
 
 # Local model runtime and model weights.
 INC=config/includes.chroot

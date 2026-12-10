@@ -1,0 +1,13 @@
+#!/bin/sh
+# Installs the prebuilt wheel into Nour's own environment. No build step, no network: dependencies come from
+# Debian packages (system site packages); the optional anthropic SDK, when present, is kept.
+set -e
+if [ "$1" = configure ]; then
+  [ -x /opt/nour/venv/bin/python ] || python3 -m venv --system-site-packages /opt/nour/venv
+  /opt/nour/venv/bin/pip install --quiet --no-cache-dir --no-deps --no-index --force-reinstall \
+    /opt/nour/wheels/@WHEEL@
+  for b in nour nour-aid nour-hub nour-release; do ln -sf "/opt/nour/venv/bin/$b" "/usr/local/bin/$b"; done
+  install -d -m 0755 /var/lib/nour /var/cache/nour /etc/nour/keys
+  if [ -d /run/systemd/system ]; then systemctl try-restart nour-ai.service || true; fi
+fi
+exit 0
