@@ -153,6 +153,11 @@ jobs:
           split -b 1900M -d -a 2 "$NAME.iso" "$NAME.iso.part"
           sha256sum "$NAME".iso.part* >> SHA256SUMS
           rm "$NAME.iso"
+          # Windows setup: downloads this release, verifies it and runs it in VirtualBox
+          sudo apt-get install -y -qq nsis >/dev/null
+          EXEVER="${TAG#v}"; [[ "$EXEVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || EXEVER=0.0.0
+          makensis -V2 -DVERSION="$EXEVER" -DTAG="$TAG" -DOUTFILE="$PWD/NourOS-Setup.exe" ../packaging/windows/nour-setup.nsi
+          sha256sum NourOS-Setup.exe >> SHA256SUMS
           # screenshots, renamed so the release page lists them by language
           for lang in ar en; do
             for f in ../preview/$lang/*.png; do [ -e "$f" ] && cp "$f" "preview-$lang-$(basename "$f")"; done
@@ -163,6 +168,8 @@ jobs:
           ## نور — Nour OS ${TAG}
 
           **العربية**
+
+          **لمستخدمي ويندوز:** نزّل \`NourOS-Setup.exe\` وشغّله. سينزّل النظام ويتحقق منه ويشغّله في جهاز افتراضي (VirtualBox) تلقائياً.
 
           نسخة قابلة للتشغيل المباشر والتثبيت (64-bit). الذكاء الاصطناعي المحلي (${NOUR_LOCAL_MODEL}) مضمَّن ويعمل دون إنترنت.
           الواجهة بالعربية افتراضياً، ويمكن التبديل إلى الإنجليزية من زر اللغة في نور أو أثناء التثبيت.
@@ -175,6 +182,8 @@ jobs:
           تحقق من سلامة الملف بمطابقة الناتج مع SHA256SUMS. صور الشاشة \`preview-*.png\` مأخوذة من تشغيل هذه النسخة تلقائياً في جهاز افتراضي.
 
           **English**
+
+          **Windows users:** download and run \`NourOS-Setup.exe\`. It downloads, verifies and starts Nour OS in a VirtualBox virtual machine.
 
           Live and installable image (64-bit). The local AI model (${NOUR_LOCAL_MODEL}) is included and works offline.
           Arabic by default; switch to English with the language button in Nour or in the installer.
@@ -191,7 +200,7 @@ jobs:
           flags=""; [ "$PRE" = true ] && flags="--prerelease"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Nour OS ${TAG}" --notes-file notes.md $flags \
-            "$NAME".iso.part* SHA256SUMS preview-*.png nour-ai_*.deb \
+            NourOS-Setup.exe "$NAME".iso.part* SHA256SUMS preview-*.png nour-ai_*.deb \
             $( [ -e boot-log.txt ] && echo boot-log.txt ) $( [ -e manifest.json.sig ] && echo manifest.json manifest.json.sig )
 
       # If the release cannot be created (most often: Settings -> Actions -> General ->

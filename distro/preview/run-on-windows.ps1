@@ -12,9 +12,16 @@ param(
   [int]$MemoryMB = 8192,
   [int]$Cpus = 4,
   [int]$DiskGB = 40,
-  [string]$VmName = "Nour OS"
+  [string]$VmName = "Nour OS",
+  [switch]$Pause   # keep the window open at the end (used by NourOS-Setup.exe)
 )
 $ErrorActionPreference = "Stop"
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+trap {
+  Write-Host "`nحدث خطأ / Error: $_" -ForegroundColor Red
+  if ($Pause) { Read-Host "اضغط Enter للإغلاق / Press Enter to close" | Out-Null }
+  exit 1
+}
 $Repo = "aactceo/Aismart"
 function Say($ar, $en) { Write-Host "$ar`n  $en" -ForegroundColor Cyan }
 
@@ -93,3 +100,4 @@ if (-not $exists) {
 & $VBox startvm $VmName --type gui | Out-Null
 Say "تم تشغيل نور. يبدأ النظام مباشرة؛ ولتثبيته على القرص الافتراضي اختر «تثبيت نور» من سطح المكتب. التبديل بين لوحتي المفاتيح: Alt+Shift." `
     "Nour is starting. It runs live; choose 'Install Nour' on the desktop to install it to the virtual disk."
+if ($Pause) { Read-Host "`nاضغط Enter للإغلاق / Press Enter to close" | Out-Null }
