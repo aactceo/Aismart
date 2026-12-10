@@ -1,0 +1,8 @@
+[Unit]
+Description=Nour smart archive: index new and changed documents
+
+[Service]
+Type=oneshot
+Nice=15
+IOSchedulingClass=idle
+ExecStart=/usr/local/bin/nour archive scan

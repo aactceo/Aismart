@@ -43,6 +43,21 @@ nour status
 sudo nour updates install
 ```
 
+### الأرشفة الذكية
+```bash
+nour archive scan
+```
+```bash
+nour archive search "عقد الإيجار"
+```
+```bash
+nour archive ask "أين عقد الإيجار الذي وقّعته العام الماضي؟"
+```
+```bash
+nour archive stats
+```
+الفهرسة تعمل تلقائياً كل 15 دقيقة، والسؤال يبقى على الجهاز ما لم تضف `--provider claude`.
+
 لتفعيل Claude، أضف المفتاح إلى `/etc/nour/secrets.env`:
 ```
 ANTHROPIC_API_KEY=...

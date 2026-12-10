@@ -8,6 +8,8 @@ ROOT="$(dirname "$HERE")"
 WORK="${WORK:-$HERE/work}"
 # The local model shipped inside the ISO so the assistant works with no internet at all.
 NOUR_LOCAL_MODEL="${NOUR_LOCAL_MODEL:-qwen2.5:3b}"
+# Multilingual embedding model (Arabic + English) for searching the archive by meaning.
+NOUR_EMBED_MODEL="${NOUR_EMBED_MODEL:-bge-m3}"
 # Ollama runtime used to serve the local model. Check the current release before building.
 OLLAMA_URL="${OLLAMA_URL:-https://ollama.com/download/ollama-linux-amd64.tgz}"
 
@@ -43,8 +45,9 @@ OLLAMA_PID=$!
 trap 'kill $OLLAMA_PID 2>/dev/null || true' EXIT
 for _ in $(seq 30); do curl -fs http://127.0.0.1:11555/api/tags >/dev/null && break; sleep 1; done
 OLLAMA_HOST=127.0.0.1:11555 "$INC/usr/local/bin/ollama" pull "$NOUR_LOCAL_MODEL"
+OLLAMA_HOST=127.0.0.1:11555 "$INC/usr/local/bin/ollama" pull "$NOUR_EMBED_MODEL"
 kill $OLLAMA_PID; wait $OLLAMA_PID 2>/dev/null || true
-sed -i "s|^model = .*|model = \"$NOUR_LOCAL_MODEL\"|" "$INC/etc/nour/ai.toml"
+sed -i "s|^model = .*|model = \"$NOUR_LOCAL_MODEL\"|; s|^embed_model = .*|embed_model = \"$NOUR_EMBED_MODEL\"|" "$INC/etc/nour/ai.toml"
 
 lb build
 ls -lh "$WORK"/*.iso

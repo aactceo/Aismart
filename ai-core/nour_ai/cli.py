@@ -81,6 +81,44 @@ def cmd_notify_watch(a):
         time.sleep(a.interval)
 
 
+def _archive_cmd(a):
+    """Archive commands run in-process as the current user: each user's index stays in their home."""
+    import logging
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    from pathlib import Path
+    from .runtime import build_router, open_archive
+    cfg = config.load()
+    arc = open_archive(cfg, with_classifier=a.action == "scan" and not getattr(a, "no_classify", False))
+    try:
+        if a.action == "scan":
+            folders = [Path(f) for f in (a.folders or cfg.archive_folders)]
+            r = arc.scan(folders, classify_limit=cfg.classify_per_scan)
+            print(f"جديد: {r.added}  محدَّث: {r.updated}  بلا تغيير: {r.unchanged}  محذوف: {r.removed}  تعذّر: {len(r.failed)}")
+            for f in r.failed:
+                print(f"  ✗ {f}")
+        elif a.action == "search":
+            hits = arc.search(" ".join(a.query), limit=a.limit, category=a.category)
+            if not hits:
+                print("لا توجد نتائج.")
+            for i, h in enumerate(hits, 1):
+                print(f"{i}. {h.path}" + (f"  [{h.category}]" if h.category else ""))
+                if h.summary:
+                    print(f"   {h.summary}")
+                print("   " + h.snippet.replace("\n", " ")[:200])
+        elif a.action == "ask":
+            from .archive.ai import answer
+            res = answer(" ".join(a.query), arc, build_router(cfg), private=a.provider is None, provider=a.provider)
+            print(res["text"])
+            if res["sources"]:
+                print("\nالمصادر:")
+                for s in res["sources"]:
+                    print(f"  - {s['path']}")
+        elif a.action == "stats":
+            print(json.dumps(arc.stats(), ensure_ascii=False, indent=2))
+    finally:
+        arc.close()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="nour", description="Nour OS assistant")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -94,6 +132,20 @@ def main(argv=None):
     s = sub.add_parser("updates")
     s.add_argument("action", nargs="?", default="show", choices=["show", "check", "install"])
     s.set_defaults(func=cmd_updates)
+    arc = sub.add_parser("archive", help="smart archive").add_subparsers(dest="action", required=True)
+    s = arc.add_parser("scan", help="index documents (only new or changed files)")
+    s.add_argument("folders", nargs="*")
+    s.add_argument("--no-classify", action="store_true")
+    s = arc.add_parser("search", help="search by keyword and meaning")
+    s.add_argument("query", nargs="+")
+    s.add_argument("-n", "--limit", type=int, default=10)
+    s.add_argument("-c", "--category")
+    s = arc.add_parser("ask", help="ask a question about your documents")
+    s.add_argument("query", nargs="+")
+    s.add_argument("--provider", help="send excerpts to this cloud provider (default: stay on this machine)")
+    arc.add_parser("stats", help="index statistics")
+    for p_ in arc.choices.values():
+        p_.set_defaults(func=_archive_cmd)
     s = sub.add_parser("notify-watch")
     s.add_argument("--interval", type=int, default=60)
     s.add_argument("--once", action="store_true")

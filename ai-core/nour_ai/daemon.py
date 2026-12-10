@@ -7,9 +7,10 @@ import threading
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, config, connectivity, providers
+from . import __version__, config, connectivity
 from .providers.base import ProviderError
 from .router import Router
+from .runtime import build_providers
 from .updates import UpdateManager
 
 log = logging.getLogger("nour-aid")
@@ -18,15 +19,7 @@ log = logging.getLogger("nour-aid")
 class Service:
     def __init__(self, cfg: config.Config, updates: UpdateManager | None = None):
         self.cfg = cfg
-        self.local = providers.LocalProvider(cfg.local_url, cfg.local_model)
-        self.cloud = []
-        for spec in cfg.cloud:
-            if not spec.enabled:
-                continue
-            try:
-                self.cloud.append(providers.build(spec))
-            except Exception as e:  # e.g. SDK missing: keep running without that provider
-                log.warning("cloud provider %s disabled: %s", spec.name, e)
+        self.local, self.cloud = build_providers(cfg)
         self.monitor = connectivity.ConnectivityMonitor(
             lambda: connectivity.is_online(cfg.connectivity_hosts), on_online=self._went_online)
         self.router = Router(cfg.mode, self.local, self.cloud, lambda: bool(self.monitor.online))

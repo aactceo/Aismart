@@ -30,6 +30,7 @@ tesseract-ocr
 tesseract-ocr-ara
 tesseract-ocr-eng
 ocrmypdf
+poppler-utils
 recoll
 # Arabic language and fonts
 locales

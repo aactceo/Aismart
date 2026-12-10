@@ -13,4 +13,5 @@ chown -R ollama:ollama /usr/share/ollama
 install -d -m 0755 /var/lib/nour /var/cache/nour
 install -m 0600 /dev/null /etc/nour/secrets.env
 
+systemctl --global enable nour-archive.timer
 systemctl enable ollama.service nour-ai.service NetworkManager.service cups.service bluetooth.service

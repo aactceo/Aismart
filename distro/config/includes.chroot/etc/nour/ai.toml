@@ -32,5 +32,17 @@ check_interval = 30
 manifest_url = "https://updates.nour-os.example/stable/manifest.json"
 auto_download = true
 
+[archive]
+# Folders indexed for each user (Arabic and English desktop folder names).
+folders = ["~/Documents", "~/Desktop", "~/Downloads", "~/المستندات", "~/سطح المكتب", "~/التنزيلات"]
+# Each user's index stays in their own home folder.
+db = "~/.local/share/nour/archive.db"
+embed_model = "bge-m3"
+# Classify documents with the local model (never sent to the cloud).
+auto_classify = true
+classify_per_scan = 50
+# How close in meaning a passage must be to count as a match (0-1).
+min_similarity = 0.45
+
 [api]
 listen = "127.0.0.1:8765"

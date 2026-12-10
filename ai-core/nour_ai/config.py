@@ -37,6 +37,13 @@ class Config:
     update_manifest_url: str = "https://updates.nour-os.example/stable/manifest.json"
     auto_download_updates: bool = True
     api_listen: str = "127.0.0.1:8765"
+    archive_folders: list[str] = field(default_factory=lambda: ["~/Documents", "~/Desktop", "~/Downloads",
+                                                                "~/المستندات", "~/سطح المكتب", "~/التنزيلات"])
+    archive_db: str = "~/.local/share/nour/archive.db"
+    embed_model: str = "bge-m3"
+    auto_classify: bool = True
+    classify_per_scan: int = 50
+    min_similarity: float = 0.45
 
 
 def _merge(cfg: Config, data: dict) -> Config:
@@ -57,6 +64,13 @@ def _merge(cfg: Config, data: dict) -> Config:
     cfg.update_manifest_url = upd.get("manifest_url", cfg.update_manifest_url)
     cfg.auto_download_updates = bool(upd.get("auto_download", cfg.auto_download_updates))
     cfg.api_listen = data.get("api", {}).get("listen", cfg.api_listen)
+    arc = data.get("archive", {})
+    cfg.archive_folders = arc.get("folders", cfg.archive_folders)
+    cfg.archive_db = arc.get("db", cfg.archive_db)
+    cfg.embed_model = arc.get("embed_model", cfg.embed_model)
+    cfg.auto_classify = bool(arc.get("auto_classify", cfg.auto_classify))
+    cfg.classify_per_scan = int(arc.get("classify_per_scan", cfg.classify_per_scan))
+    cfg.min_similarity = float(arc.get("min_similarity", cfg.min_similarity))
     return cfg
 
 
