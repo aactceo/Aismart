@@ -39,8 +39,10 @@ if [ -d "$LB_BOOT" ]; then
   cp -a "$LB_BOOT/." config/bootloaders/
   SPLASH_B64="$(base64 -w0 "$HERE/branding/boot-splash.png")"
   find config/bootloaders -name 'splash.png' -exec cp "$HERE/branding/boot-splash.png" {} \;
-  # live-build renders splash.svg.in into splash.png: make that render Nour's picture.
-  find config/bootloaders -name 'splash.svg.in' | while read -r f; do
+  # live-build renders config/bootloaders/splash.svg (older ones: grub-pc/ and
+  # syslinux_common/, or *.svg.in) into the boot menu's splash.png.
+  touch config/bootloaders/splash.svg
+  find config/bootloaders \( -name 'splash.svg' -o -name 'splash.svg.in' \) | while read -r f; do
     printf '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="600" viewBox="0 0 800 600"><image width="800" height="600" xlink:href="data:image/png;base64,%s"/></svg>\n' "$SPLASH_B64" > "$f"
   done
   grep -rlI 'Live system' config/bootloaders | xargs -r sed -i 's/Live system/Nour OS/g'
