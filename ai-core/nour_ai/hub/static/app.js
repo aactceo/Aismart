@@ -130,7 +130,7 @@ function renderUpdates(u) {
     card.onclick = null;
   }
   if (u.has_updates) $("#upd-detail").replaceChildren(...bdiList(parts), ". ", h("bdi", {}, noteText(u.notes)));
-  else $("#upd-detail").textContent = sub.textContent;
+  else $("#upd-detail").textContent = (u.error || "").startsWith("untrusted:") ? t("update_untrusted") : sub.textContent;
   $("#upd-install").classList.toggle("hidden", !(u.has_updates && u.downloaded));
 }
 
@@ -306,7 +306,8 @@ $("#profile-form").addEventListener("submit", e => {
 $("#upd-check").addEventListener("click", e => busy(e.currentTarget, async () => {
   const u = await api("/api/updates/check", {});
   renderUpdates(u);
-  toast(t(u.has_updates ? "found_updates" : u.error ? "update_server_err" : "up_to_date"));
+  const untrusted = (u.error || "").startsWith("untrusted:");
+  toast(t(untrusted ? "update_untrusted" : u.has_updates ? "found_updates" : u.error ? "update_server_err" : "up_to_date"), untrusted);
 }));
 $("#upd-install").addEventListener("click", e => busy(e.currentTarget, async () => {
   await api("/api/updates/install", {});

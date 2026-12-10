@@ -45,6 +45,7 @@ polkitd
 pkexec
 python3
 python3-venv
+python3-cryptography
 libnotify-bin
 curl
 

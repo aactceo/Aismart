@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+from pathlib import Path
 import urllib.request
 
 from . import config
@@ -56,7 +57,8 @@ def cmd_updates(a):
             sys.exit(tr("التثبيت يحتاج صلاحيات المدير: sudo nour updates install",
                         "Installing needs administrator rights: sudo nour updates install"))
         from .updates import UpdateManager
-        sys.exit(UpdateManager(config.load().update_manifest_url).install())
+        cfg = config.load()
+        sys.exit(UpdateManager(cfg.update_manifest_url, keys_dir=Path(cfg.update_keys_dir)).install())
     st = _api("/updates/check" if a.action == "check" else "/updates", {} if a.action == "check" else None)
     print(json.dumps(st, ensure_ascii=False, indent=2))
 

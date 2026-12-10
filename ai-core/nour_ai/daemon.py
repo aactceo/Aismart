@@ -6,6 +6,7 @@ import logging
 import threading
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from . import __version__, config, connectivity
 from .providers.base import ProviderError
@@ -23,7 +24,7 @@ class Service:
         self.monitor = connectivity.ConnectivityMonitor(
             lambda: connectivity.is_online(cfg.connectivity_hosts), on_online=self._went_online)
         self.router = Router(cfg.mode, self.local, self.cloud, lambda: bool(self.monitor.online))
-        self.updates = updates or UpdateManager(cfg.update_manifest_url)
+        self.updates = updates or UpdateManager(cfg.update_manifest_url, keys_dir=Path(cfg.update_keys_dir))
         self._stop = threading.Event()
 
     def _went_online(self) -> None:

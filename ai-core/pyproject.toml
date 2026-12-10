@@ -3,7 +3,7 @@ name = "nour-ai"
 version = "0.5.0"
 description = "Nour OS AI core: offline-first assistant, cloud routing and update notifier"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = ["cryptography>=41"]
 
 [project.optional-dependencies]
 claude = ["anthropic>=2.19"]
@@ -12,6 +12,7 @@ claude = ["anthropic>=2.19"]
 nour = "nour_ai.cli:main"
 nour-aid = "nour_ai.daemon:main"
 nour-hub = "nour_ai.hub.window:main"
+nour-release = "nour_ai.release:main"
 
 [build-system]
 requires = ["setuptools>=68"]

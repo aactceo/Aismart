@@ -78,27 +78,44 @@ class ConnectivityTests(unittest.TestCase):
 
 
 class UpdateTests(unittest.TestCase):
+    PASS = b"correct horse battery"
+
+    @classmethod
+    def setUpClass(cls):
+        from nour_ai import signing
+        cls.pem, line = signing.generate_keypair(cls.PASS, "test")
+        cls.keys = [signing.parse_public_key(line)]
+        cls.other_pem, _ = signing.generate_keypair(cls.PASS, "attacker")
+
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.blob = b"package-bytes"
 
-    def mgr(self, manifest, run=None):
-        files = {"https://u/manifest.json": json.dumps(manifest).encode(), "https://u/nour-ai_0.2.0.deb": self.blob}
+    def mgr(self, manifest, run=None, pem=None, sig=None, expires="2099-01-01T00:00:00+00:00", raw=None):
+        from nour_ai import signing
+        if "version" in manifest:
+            manifest = {"expires": expires} | manifest
+        data = raw if raw is not None else json.dumps(manifest).encode()
+        files = {"https://u/manifest.json": data, "https://u/nour-ai_0.2.0.deb": self.blob,
+                 "https://u/manifest.json.sig": sig if sig is not None else
+                 signing.sign(json.dumps(manifest).encode(), pem or self.pem, self.PASS)}
         def fetch(url):
             if url not in files:
                 raise OSError("offline")
             return files[url]
         noop = lambda *a, **k: type("R", (), {"returncode": 0, "stdout": ""})()
         return UpdateManager("https://u/manifest.json", self.tmp / "state.json", self.tmp / "cache",
-                             current_version="0.1.0", fetch=fetch, run=run or noop)
+                             current_version="0.1.0", fetch=fetch, run=run or noop, keys=self.keys)
 
     def comp(self, sha):
         return {"name": "nour-ai", "url": "https://u/nour-ai_0.2.0.deb", "sha256": sha}
 
+    def good(self):
+        return {"version": "0.2.0", "notes": "x", "components": [self.comp(hashlib.sha256(self.blob).hexdigest())]}
+
     def test_newer_version_downloaded(self):
-        st = self.mgr({"version": "0.2.0", "notes": "x",
-                       "components": [self.comp(hashlib.sha256(self.blob).hexdigest())]}).check()
-        self.assertEqual(st.nour_available, "0.2.0")
+        st = self.mgr(self.good()).check()
+        self.assertEqual(st.nour_available, "0.2.0", st.error)
         self.assertTrue(st.downloaded)
         self.assertTrue((self.tmp / "cache" / "nour-ai_0.2.0.deb").exists())
 
@@ -117,6 +134,80 @@ class UpdateTests(unittest.TestCase):
         st = m.check()
         self.assertIn("manifest", st.error)
         self.assertEqual(m.load_state().error, st.error)
+
+    # ----- attacks: none of these may lead to a download
+    def assertRejected(self, m, why):
+        st = m.check()
+        self.assertIsNone(st.nour_available)
+        self.assertFalse((self.tmp / "cache" / "nour-ai_0.2.0.deb").exists())
+        self.assertTrue(st.error.startswith("untrusted:"), st.error)
+        self.assertIn(why, st.error)
+
+    def test_unsigned_manifest_rejected(self):
+        self.assertRejected(self.mgr(self.good(), sig=b"{}"), "malformed signature")
+
+    def test_unknown_key_rejected(self):
+        self.assertRejected(self.mgr(self.good(), pem=self.other_pem), "unknown key")
+
+    def test_tampered_manifest_rejected(self):
+        evil = self.good() | {"expires": "2099-01-01T00:00:00+00:00"}
+        signed = json.dumps(evil).encode()
+        tampered = signed.replace(b"0.2.0", b"9.9.9")
+        from nour_ai import signing
+        m = self.mgr(evil, raw=tampered, sig=signing.sign(signed, self.pem, self.PASS))
+        self.assertRejected(m, "does not match")
+
+    def test_expired_manifest_rejected(self):
+        self.assertRejected(self.mgr(self.good(), expires="2020-01-01T00:00:00+00:00"), "expired")
+
+    def test_no_trusted_keys(self):
+        m = self.mgr(self.good())
+        m.keys = []
+        self.assertRejected(m, "no trusted")
+
+    def test_path_in_component_url_rejected(self):
+        bad = self.good()
+        bad["components"][0]["url"] = "https://u/x/.."
+        self.assertRejected(self.mgr(bad), "bad component")
+
+    def test_install_only_verified_packages(self):
+        calls = []
+        def run(cmd, **k):
+            calls.append(cmd)
+            return type("R", (), {"returncode": 0, "stdout": ""})()
+        m = self.mgr(self.good(), run=run)
+        m.check()
+        (self.tmp / "cache" / "evil_1.0.deb").write_bytes(b"planted")
+        self.assertEqual([p.name for p in m.verified_downloads(m.load_state())], ["nour-ai_0.2.0.deb"])
+        (self.tmp / "cache" / "nour-ai_0.2.0.deb").write_bytes(b"swapped after download")
+        self.assertEqual(m.verified_downloads(m.load_state()), [])
+
+
+class ReleaseToolTests(unittest.TestCase):
+    def test_keygen_manifest_sign_verify(self):
+        import contextlib, io, os
+        from unittest import mock
+        from nour_ai import release
+        d = Path(tempfile.mkdtemp())
+        (d / "nour-ai_0.6.0_all.deb").write_bytes(b"deb")
+        with mock.patch.dict(os.environ, {"NOUR_SIGNING_PASSPHRASE": "a long passphrase"}), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            release.main(["keygen", "--out", str(d / "keys"), "--name", "k1"])
+            self.assertEqual(oct((d / "keys" / "k1.key").stat().st_mode & 0o777), "0o600")
+            out.truncate(0); out.seek(0)
+            release.main(["manifest", "--version", "0.6.0", "--base-url", "https://u/stable/",
+                          "--notes-ar", "تحسينات", "--notes-en", "Improvements", str(d / "nour-ai_0.6.0_all.deb")])
+            (d / "manifest.json").write_text(out.getvalue())
+            release.main(["sign", str(d / "manifest.json"), "--key", str(d / "keys" / "k1.key")])
+            out.truncate(0); out.seek(0)
+            release.main(["verify", str(d / "manifest.json"), "--keys", str(d / "keys")])
+            self.assertIn("valid: version 0.6.0", out.getvalue())
+            with self.assertRaises(SystemExit):  # refuses to overwrite a key
+                release.main(["keygen", "--out", str(d / "keys"), "--name", "k1"])
+        (d / "manifest.json").write_text(out.getvalue() + " ")
+        with self.assertRaises(SystemExit) as e:
+            release.main(["verify", str(d / "manifest.json"), "--keys", str(d / "keys")])
+        self.assertIn("NOT VALID", str(e.exception))
 
 
 class ConfigTests(unittest.TestCase):

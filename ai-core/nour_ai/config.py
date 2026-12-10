@@ -36,6 +36,7 @@ class Config:
     check_interval: int = 30
     update_manifest_url: str = "https://updates.nour-os.example/stable/manifest.json"
     auto_download_updates: bool = True
+    update_keys_dir: str = "/etc/nour/keys"
     api_listen: str = "127.0.0.1:8765"
     archive_folders: list[str] = field(default_factory=lambda: ["~/Documents", "~/Desktop", "~/Downloads",
                                                                 "~/المستندات", "~/سطح المكتب", "~/التنزيلات"])
@@ -63,6 +64,7 @@ def _merge(cfg: Config, data: dict) -> Config:
     upd = data.get("updates", {})
     cfg.update_manifest_url = upd.get("manifest_url", cfg.update_manifest_url)
     cfg.auto_download_updates = bool(upd.get("auto_download", cfg.auto_download_updates))
+    cfg.update_keys_dir = upd.get("keys_dir", cfg.update_keys_dir)
     cfg.api_listen = data.get("api", {}).get("listen", cfg.api_listen)
     arc = data.get("archive", {})
     cfg.archive_folders = arc.get("folders", cfg.archive_folders)

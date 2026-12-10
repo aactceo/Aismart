@@ -31,6 +31,10 @@ lb config \
 
 cp -a "$HERE/config/." config/
 
+# Public keys trusted to sign Nour updates (the private keys never enter this repository).
+mkdir -p config/includes.chroot/etc/nour/keys
+cp "$HERE"/keys/*.pub config/includes.chroot/etc/nour/keys/ 2>/dev/null || echo "WARNING: no update signing key in distro/keys: Nour updates will be refused"
+
 # AI core source, installed into a venv by the chroot hook.
 mkdir -p config/includes.chroot/opt/nour
 cp -a "$ROOT/ai-core" config/includes.chroot/opt/nour/ai-core

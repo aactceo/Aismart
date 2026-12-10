@@ -31,6 +31,8 @@ check_interval = 30
 [updates]
 manifest_url = "https://updates.nour-os.example/stable/manifest.json"
 auto_download = true
+# Public keys allowed to sign the update manifest (manifest.json.sig). Anything else is refused.
+keys_dir = "/etc/nour/keys"
 
 [archive]
 # Folders indexed for each user (Arabic and English desktop folder names).

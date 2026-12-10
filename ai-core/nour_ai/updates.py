@@ -1,5 +1,10 @@
 """Update checks. Runs when the machine comes online: reads the Nour update manifest
-and the Debian package lists, downloads what is new, and leaves installing to the user."""
+and the Debian package lists, downloads what is new, and leaves installing to the user.
+
+Nothing in the Nour manifest is used until its Ed25519 signature checks out against a key in
+/etc/nour/keys (see signing.py) and its expiry date has not passed. The expiry stops an
+attacker from replaying an old, validly signed manifest to hold machines on a vulnerable
+version. Debian packages are verified by apt with Debian's own archive keys."""
 from __future__ import annotations
 
 import hashlib
@@ -7,11 +12,14 @@ import json
 import shutil
 import subprocess
 import time
+import re
 import urllib.request
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
-from . import __version__
+from . import __version__, signing
 
 STATE_FILE = Path("/var/lib/nour/updates.json")
 CACHE_DIR = Path("/var/cache/nour/updates")
@@ -19,6 +27,43 @@ CACHE_DIR = Path("/var/cache/nour/updates")
 
 def version_tuple(v: str) -> tuple[int, ...]:
     return tuple(int(x) for x in v.split(".") if x.isdigit())
+
+
+class UntrustedManifest(Exception):
+    """Signed by nobody we trust, expired, or malformed: ignore it entirely."""
+
+
+def parse_manifest(raw: bytes, signature: bytes, keys: list[signing.TrustedKey], now: float) -> dict:
+    try:
+        signing.verify(raw, signature, keys)
+    except signing.SignatureError as e:
+        raise UntrustedManifest(str(e)) from e
+    try:
+        manifest = json.loads(raw)
+        version = str(manifest["version"])
+        expires = datetime.fromisoformat(str(manifest["expires"]))
+    except (ValueError, KeyError, TypeError) as e:
+        raise UntrustedManifest(f"malformed manifest: {e}") from e
+    if not version_tuple(version):
+        raise UntrustedManifest(f"bad version {version!r}")
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires.timestamp() < now:
+        raise UntrustedManifest(f"manifest expired on {expires.date()}")
+    comps = manifest.get("components", [])
+    if not isinstance(comps, list):
+        raise UntrustedManifest("components must be a list")
+    for c in comps:
+        if not (isinstance(c, dict) and isinstance(c.get("name"), str) and isinstance(c.get("url"), str)
+                and re.fullmatch(r"[0-9a-f]{64}", str(c.get("sha256", ""))) and component_file(c)):
+            raise UntrustedManifest(f"bad component entry {c!r}")
+    return manifest
+
+
+def component_file(comp: dict) -> str:
+    """Local file name for a component: the URL's last path segment, nothing else."""
+    name = Path(urlparse(comp["url"]).path).name
+    return name if re.fullmatch(r"[A-Za-z0-9._+~-]+", name) and not name.startswith(".") else ""
 
 
 @dataclass
@@ -39,8 +84,12 @@ class UpdateState:
 
 class UpdateManager:
     def __init__(self, manifest_url: str, state_file: Path = STATE_FILE, cache_dir: Path = CACHE_DIR,
-                 current_version: str = __version__, fetch=None, run=subprocess.run):
+                 current_version: str = __version__, fetch=None, run=subprocess.run,
+                 keys: list[signing.TrustedKey] | None = None, keys_dir: Path = signing.KEYS_DIR,
+                 now=time.time):
         self.manifest_url = manifest_url
+        self.keys = keys if keys is not None else signing.load_trusted_keys(keys_dir)
+        self._now = now
         self.state_file = state_file
         self.cache_dir = cache_dir
         self.current_version = current_version
@@ -72,12 +121,16 @@ class UpdateManager:
     def check(self, download: bool = True) -> UpdateState:
         state = UpdateState(checked_at=time.time(), nour_current=self.current_version)
         try:
-            manifest = json.loads(self._fetch(self.manifest_url))
+            raw = self._fetch(self.manifest_url)
+            sig = self._fetch(self.manifest_url + ".sig")
+            manifest = parse_manifest(raw, sig, self.keys, self._now())
             if version_tuple(manifest["version"]) > version_tuple(self.current_version):
                 state.nour_available = manifest["version"]
                 notes = manifest.get("notes", "")
                 state.notes = notes if isinstance(notes, (str, dict)) else ""
                 state.components = manifest.get("components", [])
+        except UntrustedManifest as e:  # possibly an attack: say so, use nothing from it
+            state.error = f"untrusted: {e}"
         except Exception as e:  # network or manifest problem: record it, never crash the daemon
             state.error = f"manifest: {e}"
         state.system_packages = self._count_apt_upgrades()
@@ -90,7 +143,7 @@ class UpdateManager:
         ok = True
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         for comp in state.components:
-            target = self.cache_dir / Path(comp["url"]).name
+            target = self.cache_dir / component_file(comp)
             data = self._fetch(comp["url"])
             if hashlib.sha256(data).hexdigest() != comp["sha256"]:
                 state.error = f"checksum mismatch for {comp['name']}; file discarded"
@@ -107,7 +160,18 @@ class UpdateManager:
         rc = 0
         if shutil.which("apt-get"):
             rc = self._run(["apt-get", "-y", "upgrade"], check=False).returncode
-        debs = sorted(self.cache_dir.glob("*.deb"))
+        debs = self.verified_downloads(self.load_state())
         if debs:
             rc = rc or self._run(["apt-get", "-y", "install", *map(str, debs)], check=False).returncode
         return rc
+
+    def verified_downloads(self, state: UpdateState) -> list[Path]:
+        """The downloaded packages of the last signed manifest, checked again just before
+        installing; anything else in the cache is never installed."""
+        out = []
+        for comp in state.components:
+            name = component_file(comp) if isinstance(comp, dict) and "url" in comp else ""
+            f = self.cache_dir / name
+            if name.endswith(".deb") and f.is_file() and hashlib.sha256(f.read_bytes()).hexdigest() == comp.get("sha256"):
+                out.append(f)
+        return out
