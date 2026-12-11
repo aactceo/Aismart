@@ -1,6 +1,6 @@
 [project]
 name = "nour-ai"
-version = "0.7.0"
+version = "0.7.1"
 authors = [{ name = "Ashraf Al Tarawneh (a.altarawneh)" }]
 license = { text = "Apache-2.0" }
 description = "Nour OS AI core: offline-first assistant, cloud routing and update notifier"

@@ -20,6 +20,17 @@ system-config-printer
 sane-utils
 bluez
 pipewire-audio
+# Real laptops and desktops: graphics, sound (Intel SOF), Wi-Fi chips, CPU microcode
+firmware-amd-graphics
+firmware-intel-graphics
+firmware-sof-signed
+firmware-mediatek
+firmware-brcm80211
+intel-microcode
+amd64-microcode
+# Secure Boot: Microsoft-signed shim and Debian-signed GRUB, so Nour boots without turning it off
+shim-signed
+grub-efi-amd64-signed
 # Boot splash (Nour theme)
 plymouth
 plymouth-label

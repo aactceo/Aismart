@@ -40,6 +40,10 @@ cat nour-os-*.iso.part* > nour-os.iso
 
 **التجربة في VirtualBox:** أنشئ جهازاً من نوع Linux / Debian (64-bit)، بذاكرة 8GB على الأقل، و4 معالجات، وقرص 40GB، وفعّل EFI. ثم اختر ملف ISO كقرص ضوئي وشغّل الجهاز. يبدأ النظام مباشرة دون تثبيت، وزر "تثبيت نور" يشغّل برنامج التثبيت (Calamares) الذي يتيح اختيار العربية أو الإنجليزية.
 
+**على جهاز حقيقي (حاسوب أو لابتوب):** اكتب ملف ISO على فلاشة USB بسعة 16GB أو أكثر باستخدام Rufus (وضع DD)، وأقلع منها لتجربة نور دون لمس القرص، ثم ثبّته من زر «تثبيت نور». الخطوات الكاملة ومفاتيح قائمة الإقلاع لكل شركة في [docs/INSTALL-REAL-HARDWARE.md](docs/INSTALL-REAL-HARDWARE.md). On a real PC: see that guide (English summary at the end).
+
+**التوقيع الرقمي:** سياسة توقيع برنامج الإعداد في [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md). Code signing policy: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+
 ## بناء ملف ISO محلياً
 على جهاز بنظام Debian 13 وبصلاحيات المدير:
 ```bash

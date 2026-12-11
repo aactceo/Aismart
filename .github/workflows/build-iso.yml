@@ -141,6 +141,50 @@ jobs:
             rm -f manifest.json manifest.json.sig
           fi
 
+      # Windows setup: downloads this release, verifies it and runs it in VirtualBox
+      - name: Build NourOS-Setup.exe
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          sudo apt-get install -y -qq nsis >/dev/null
+          EXEVER="${TAG#v}"; [[ "$EXEVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || EXEVER=0.0.0
+          makensis -V2 -DVERSION="$EXEVER" -DTAG="$TAG" -DOUTFILE="$PWD/out/NourOS-Setup.exe" packaging/windows/nour-setup.nsi
+
+      # Code signing through SignPath Foundation (free for open source), see CODE_SIGNING_POLICY.md.
+      # Runs only once the repository variable SIGNPATH_ORGANIZATION_ID is set; until then the EXE
+      # is published unsigned, as before.
+      - name: Upload the unsigned setup for signing
+        id: unsigned-exe
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: NourOS-Setup-unsigned
+          path: out/NourOS-Setup.exe
+          retention-days: 1
+
+      - name: Sign the setup (SignPath)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'nour-os' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION || 'initial' }}
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: out/signed
+
+      - name: Use the signed setup
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        run: |
+          signed=$(find out/signed -name 'NourOS-Setup.exe' | head -1)
+          [ -n "$signed" ] || { echo "::error::SignPath returned no NourOS-Setup.exe"; exit 1; }
+          mv -f "$signed" out/NourOS-Setup.exe
+          rm -rf out/signed
+          echo "NourOS-Setup.exe is signed"
+
       - name: Publish release
         id: publish
         continue-on-error: true
@@ -154,10 +198,6 @@ jobs:
           split -b 1900M -d -a 2 "$NAME.iso" "$NAME.iso.part"
           sha256sum "$NAME".iso.part* >> SHA256SUMS
           rm "$NAME.iso"
-          # Windows setup: downloads this release, verifies it and runs it in VirtualBox
-          sudo apt-get install -y -qq nsis >/dev/null
-          EXEVER="${TAG#v}"; [[ "$EXEVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || EXEVER=0.0.0
-          makensis -V2 -DVERSION="$EXEVER" -DTAG="$TAG" -DOUTFILE="$PWD/NourOS-Setup.exe" ../packaging/windows/nour-setup.nsi
           sha256sum NourOS-Setup.exe >> SHA256SUMS
           # screenshots, renamed so the release page lists them by language
           for lang in ar en; do
