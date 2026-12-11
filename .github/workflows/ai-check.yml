@@ -1,0 +1,42 @@
+# Real-world check of Nour's local AI on a machine like a typical office PC or VM
+# (4 CPU cores, no GPU): model speed and Arabic quality, and offline speech-to-text.
+name: AI check
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: "Models to compare (space separated)"
+        default: "qwen2.5:3b qwen3:1.7b qwen3:4b qwen2.5:1.5b"
+  push:
+    paths: [".github/workflows/ai-check.yml", ".github/scripts/ai-bench.py", ".github/scripts/stt-check.py"]
+permissions:
+  contents: read
+jobs:
+  models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ollama
+        run: curl -fsSL https://ollama.com/install.sh | sh && (ollama serve >/tmp/ollama.log 2>&1 &) && sleep 5 && ollama --version
+      - name: Pull models
+        run: for m in ${{ inputs.models || 'qwen2.5:3b qwen3:1.7b qwen3:4b qwen2.5:1.5b' }}; do ollama pull $m >/dev/null; done; ollama list
+      - name: Benchmark
+        run: python3 .github/scripts/ai-bench.py ${{ inputs.models || 'qwen2.5:3b qwen3:1.7b qwen3:4b qwen2.5:1.5b' }} && cat ai-bench.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with: { name: ai-bench, path: ai-bench.md }
+  speech:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Offline speech-to-text (meeting notes)
+        run: |
+          sudo apt-get install -y -qq espeak-ng ffmpeg >/dev/null
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q faster-whisper
+          python3 - <<'PY'
+          import subprocess
+          en = "Welcome everyone. Today we agreed that Sara will send the budget report by Thursday, and the team will meet again next Monday."
+          subprocess.run(["espeak-ng", "-v", "en", "-s", "150", "-w", "/tmp/en.wav", en], check=True)
+          PY
+          /tmp/v/bin/python .github/scripts/stt-check.py /tmp/en.wav | tee -a "$GITHUB_STEP_SUMMARY"
