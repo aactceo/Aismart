@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<defs>
+  <linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#24324A"/><stop offset="1" stop-color="#0E1522"/></linearGradient>
+  <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset=".35" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <radialGradient id="sun" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#FFF3C4"/><stop offset=".45" stop-color="#FFC24A"/><stop offset="1" stop-color="#D97706"/></radialGradient>
+  <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFC24A" stop-opacity=".55"/><stop offset="1" stop-color="#FFC24A" stop-opacity="0"/></radialGradient>
+  <linearGradient id="ray" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE08A"/><stop offset="1" stop-color="#F59E0B"/></linearGradient>
+  <radialGradient id="shadow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".4"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="128" cy="236" rx="100" ry="14" fill="url(#shadow)"/>
+<rect x="22" y="30" width="212" height="200" rx="54" fill="#070B12"/>
+<rect x="22" y="18" width="212" height="200" rx="54" fill="url(#face)"/>
+<rect x="23.5" y="19.5" width="209" height="197" rx="52.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+<circle cx="128" cy="124" r="86" fill="url(#glow)"/>
+<g fill="#9E5A04" opacity=".6" transform="translate(0 5)"><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(0 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(45 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(90 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(135 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(180 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(225 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(270 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(315 128 124)"/></g>
+<g fill="url(#ray)"><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(0 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(45 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(90 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(135 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(180 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(225 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(270 128 124)"/><rect x="122" y="46" width="12" height="30" rx="6" transform="rotate(315 128 124)"/></g>
+<circle cx="128" cy="130" r="34" fill="#9E5A04" opacity=".6"/>
+<circle cx="128" cy="124" r="34" fill="url(#sun)"/>
+<ellipse cx="118" cy="110" rx="14" ry="8" fill="#fff" opacity=".55"/>
+<path d="M76 20h104a54 54 0 0 1 54 54v8c-40 18-170 18-212 0v-8a54 54 0 0 1 54-54z" fill="url(#gloss)"/>
+</svg>

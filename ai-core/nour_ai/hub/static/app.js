@@ -56,6 +56,9 @@ function show(view) {
   $$(".nav-item").forEach(b => b.classList.toggle("active", b.dataset.view === view));
   $(".main").scrollTop = 0;
   if (view === "archive") loadCategories();
+  if (view === "mail") mailOpen();
+  if (view === "meet") meetRefresh();
+  if (location.hash.slice(1) !== view) window.history.replaceState(null, "", view === "home" ? "/" : `#${view}`);
 }
 $$(".nav-item").forEach(b => b.addEventListener("click", () => show(b.dataset.view)));
 $$("[data-goto]").forEach(b => b.addEventListener("click", () => show(b.dataset.goto)));
@@ -428,9 +431,309 @@ $("#lang-quick").addEventListener("click", () => setLanguage(LANG === "ar" ? "en
 $$("#lang-switch [data-lang]").forEach(b => b.addEventListener("click", () => setLanguage(b.dataset.lang)));
 
 // ---------------------------------------------------------------- start
+// Machines without graphics acceleration (many virtual machines) get the same look without motion.
+(function detectLite() {
+  let soft = navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2;
+  try {
+    const gl = document.createElement("canvas").getContext("webgl");
+    const info = gl && gl.getExtension("WEBGL_debug_renderer_info");
+    const r = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl ? "" : "none";
+    if (!gl || /llvmpipe|swiftshader|software|virgl|vmware|virtualbox/i.test(r)) soft = true;
+  } catch { soft = true; }
+  if (soft) document.documentElement.classList.add("lite");
+})();
+// A gentle 3D tilt that follows the pointer.
+function tilt(el) {
+  el.classList.add("tilt");
+  el.addEventListener("pointermove", e => {
+    if (document.documentElement.classList.contains("lite") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const r = el.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+    el.style.transform = `perspective(700px) rotateX(${(-y * 7).toFixed(2)}deg) rotateY(${(x * 9).toFixed(2)}deg) translateY(-3px)`;
+  });
+  el.addEventListener("pointerleave", () => (el.style.transform = ""));
+}
+$$(".tile, .action-card, .stat").forEach(tilt);
 relabel();
 refreshStatus().then(s => {
   if (!languageChosen && s && s.language && s.language !== LANG) { LANG = s.language; relabel(); }
   loadRecent();
+  const first = location.hash.slice(1);
+  if (first && $(`#view-${first}`)) show(first);
+  mailBadge();
 });
 setInterval(refreshStatus, 60000);
+setInterval(mailBadge, 120000);
+
+// ---------------------------------------------------------------- mail
+const CATS = ["urgent", "reply", "meeting", "billing", "newsletter", "fyi"];
+const mail = { status: null, cat: null, query: "", current: null, triaging: false };
+const cloudName = () => {
+  const c = ((lastStatus && lastStatus.service && lastStatus.service.cloud) || []).find(x => x.ready);
+  return $("#mail-cloud").checked && c ? c.name : null;
+};
+
+async function mailBadge() {
+  try {
+    const st = await api("/api/mail/status");
+    mail.status = st;
+    const n = st.configured ? st.unread : 0;
+    $("#mail-badge").textContent = n > 99 ? "99+" : fmtNum(n);
+    $("#mail-badge").classList.toggle("hidden", !n);
+    $("#tile-mail").textContent = n ? fmtNum(n) : "";
+  } catch { /* the badge is optional */ }
+}
+
+async function mailOpen() {
+  let st;
+  try { st = await api("/api/mail/status"); } catch (e) { return toast(e.message, true); }
+  mail.status = st;
+  $("#mail-setup").classList.toggle("hidden", st.configured);
+  $("#mailbox").classList.toggle("hidden", !st.configured);
+  $("#mail-actions").classList.toggle("hidden", !st.configured);
+  if (!st.configured) return;
+  renderFolders();
+  await mailList();
+  mailSync(true);
+}
+
+function renderFolders() {
+  const st = mail.status || {}, cats = st.categories || {};
+  const item = c => h("button", { type: "button", class: "folder" + (c === mail.cat ? " active" : ""),
+    onclick: () => { mail.cat = c; renderFolders(); mailList(); } },
+    h("i", { class: `c-${c || "all"}` }), t(`cat_${c || "all"}`),
+    h("span", { class: "n" }, c ? (cats[c] ? fmtNum(cats[c]) : "") : (st.unread ? fmtNum(st.unread) : "")));
+  $("#mail-cats").replaceChildren(item(null), ...CATS.map(item),
+    h("button", { type: "button", class: "btn ghost small", onclick: mailSignOut }, t("mail_signout")));
+}
+
+async function mailSync(quiet = false) {
+  const btn = $("#mail-sync");
+  btn.disabled = true;
+  try {
+    const r = await api("/api/mail/sync", {});
+    Object.assign(mail.status, r);
+    if (!quiet || r.added) toast(r.added ? t("mail_synced", { n: fmtNum(r.added) }) : t("mail_nothing"));
+    renderFolders();
+    await mailList();
+    mailTriage();
+  } catch (e) { if (!quiet) toast(e.message, true); }
+  finally { btn.disabled = false; mailBadge(); }
+}
+
+// The local model sorts the inbox a few messages at a time, while the user keeps reading.
+async function mailTriage() {
+  if (mail.triaging) return;
+  mail.triaging = true;
+  const strip = $("#mail-triage");
+  try {
+    for (let i = 0; i < 30 && (mail.status.untriaged || 0) > 0; i++) {
+      strip.classList.remove("hidden");
+      $("#mail-triage-text").textContent = t("mail_sorting", { n: fmtNum(mail.status.untriaged) });
+      const r = await api("/api/mail/triage", {});
+      Object.assign(mail.status, r);
+      renderFolders();
+      if (!r.sorted) break;
+      await mailList();
+    }
+  } catch { /* sorting is a bonus: the mail is readable without it */ }
+  finally { mail.triaging = false; strip.classList.add("hidden"); }
+}
+
+const ago = ts => {
+  const d = new Date(ts * 1000), now = new Date();
+  return d.toDateString() === now.toDateString()
+    ? d.toLocaleTimeString(LOCALE(), { hour: "2-digit", minute: "2-digit", numberingSystem: "latn" })
+    : fmtDate(d, { day: "numeric", month: "short" });
+};
+
+async function mailList() {
+  const list = $("#mail-list");
+  try {
+    const { messages } = await api("/api/mail/list", { category: mail.cat, query: mail.query });
+    list.replaceChildren(...(messages.length ? messages.map(m => h("li", {
+      class: "msg-item" + (m.seen ? "" : " unread") + (mail.current === m.id ? " active" : ""), tabindex: "0",
+      onclick: () => openMessage(m.id), onkeydown: e => e.key === "Enter" && openMessage(m.id) },
+      h("i", { class: `c-${m.category || "all"}`, title: m.category ? t(`cat_${m.category}`) : "" }),
+      h("div", { class: "from" }, h("bdi", {}, m.sender || m.sender_email), h("span", { class: "when" }, ago(m.date))),
+      h("div", { class: "subj" }, h("bdi", {}, m.subject || "—")),
+      h("div", { class: "sum" }, h("bdi", {}, m.summary || m.snippet || "")))) : [h("li", { class: "empty" }, t("mail_empty"))]));
+  } catch (e) { list.replaceChildren(h("li", { class: "empty" }, e.message)); }
+}
+$("#mail-search-form").addEventListener("submit", e => { e.preventDefault(); mail.query = $("#mail-search").value.trim(); mailList(); });
+$("#mail-sync").addEventListener("click", () => mailSync());
+
+async function openMessage(id) {
+  let m;
+  try { ({ message: m } = await api("/api/mail/message", { id })); } catch (e) { return toast(e.message, true); }
+  mail.current = id;
+  $$(".msg-item").forEach(x => x.classList.remove("active"));
+  const out = h("div", { class: "ai-out hidden" });
+  const how = h("input", { dir: "auto", placeholder: t("reply_how"), class: "grow" });
+  const act = (action, label) => h("button", { class: "btn small", type: "button", onclick: e => mailAI(e.currentTarget, action, m, out, how) }, t(label));
+  const who = x => x.map(a => a.name ? `${a.name} <${a.email}>` : a.email).join(", ");
+  $("#mail-reader").replaceChildren(...[
+    h("div", { class: "ai-bar" }, h("span", { class: "label" }, h("span", { class: "spark" }), t("ai_label")),
+      act("summarize", "ai_summarize"), act("tasks", "ai_tasks"), act("translate", "ai_translate"), act("reply", "ai_reply")),
+    out,
+    h("h2", {}, m.subject || "—"),
+    h("div", { class: "meta" }, `${t("from")}: `, h("bdi", {}, m.sender ? `${m.sender} <${m.sender_email}>` : m.sender_email),
+      " · ", fmtDateTime(new Date(m.date * 1000)), m.to.length ? h("div", {}, `${t("to_me")}: `, h("bdi", {}, who(m.to))) : null),
+    h("div", { class: "body" }, m.body || ""),
+    m.attachments.length ? h("div", { class: "atts" }, ...m.attachments.map(a => h("span", { class: "tag" }, h("bdi", {}, a)))) : null,
+    h("div", { class: "row" },
+      h("button", { class: "btn primary", type: "button", onclick: () => openComposer({ to: m.sender_email, subject: /^(re|رد)\s*:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`, reply_to: m.id }) }, t("reply")),
+      h("button", { class: "btn", type: "button", onclick: () => openComposer({ subject: `Fwd: ${m.subject}`, body: `\n\n---------- ${t("forward")} ----------\n${t("from")}: ${m.sender_email}\n${m.subject}\n\n${m.body}` }) }, t("forward")),
+      how)].filter(Boolean));
+  if (!m.seen) { mailList(); mailBadge(); }
+}
+
+async function mailAI(btn, action, m, out, how) {
+  await busy(btn, async () => {
+    const r = await api("/api/mail/assist", { action, id: m.id, instruction: action === "reply" ? how.value.trim() : action === "translate" ? t("translate_to") : "", provider: cloudName() });
+    const via = h("span", { class: "via" }, r.local ? t("answered_local") : t("answered_via", { p: r.provider }));
+    if (action === "reply") return openComposer({ to: m.sender_email, subject: r.subject, body: r.body, reply_to: m.id });
+    if (action === "tasks") {
+      out.replaceChildren(...(r.tasks.length ? [h("ul", {}, ...r.tasks.map(x => h("li", {}, x.task, x.owner || x.due ? ` (${[x.owner, x.due].filter(Boolean).join(" · ")})` : "")))] : [t("no_tasks")]), via);
+    } else out.replaceChildren(r.text, via);
+    out.classList.remove("hidden");
+  });
+}
+
+function openComposer(fields = {}) {
+  if (!(mail.status && mail.status.configured)) { show("mail"); return toast(t("mail_needed"), true); }
+  const f = $("#compose-form");
+  for (const k of ["to", "cc", "subject", "body", "reply_to"]) f.elements[k].value = fields[k] || "";
+  $("#composer-title").textContent = t(fields.reply_to ? "reply" : "mail_new");
+  $("#composer").classList.remove("hidden");
+  (fields.to ? f.elements.body : f.elements.to).focus();
+}
+const closeComposer = () => $("#composer").classList.add("hidden");
+$("#mail-new").addEventListener("click", () => openComposer());
+$("#compose-close").addEventListener("click", closeComposer);
+$("#composer").addEventListener("click", e => { if (e.target.id === "composer") closeComposer(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeComposer(); });
+$("#compose-ai").addEventListener("click", e => busy(e.currentTarget, async () => {
+  const ask = $("#compose-ask").value.trim();
+  if (!ask) return $("#compose-ask").focus();
+  const r = await api("/api/mail/assist", { action: "compose", instruction: ask, provider: cloudName() });
+  const f = $("#compose-form");
+  if (r.to && !f.elements.to.value) f.elements.to.value = r.to;
+  f.elements.subject.value = r.subject || f.elements.subject.value;
+  f.elements.body.value = r.body;
+}));
+$("#compose-improve").addEventListener("click", e => busy(e.currentTarget, async () => {
+  const f = $("#compose-form");
+  if (!f.elements.body.value.trim()) return;
+  const r = await api("/api/mail/assist", { action: "improve", draft: f.elements.body.value, provider: cloudName() });
+  f.elements.body.value = r.text;
+}));
+$("#compose-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.currentTarget));
+  busy(e.submitter, async () => {
+    await api("/api/mail/send", body);
+    toast(t("mail_sent"));
+    closeComposer();
+    $("#compose-ask").value = "";
+  });
+});
+
+// Setup: suggest the servers and say what the provider needs as soon as the address is typed.
+$("#mail-setup").elements.email.addEventListener("change", async e => {
+  const note = $("#mail-note");
+  try {
+    const r = await api("/api/mail/suggest", { email: e.target.value });
+    const f = $("#mail-setup");
+    f.elements.imap_host.placeholder = r.account.imap_host; f.elements.smtp_host.placeholder = r.account.smtp_host;
+    f.elements.imap_port.placeholder = r.account.imap_port; f.elements.smtp_port.placeholder = r.account.smtp_port;
+    note.textContent = r.note ? t(`mail_note_${r.note === "organization" ? "org" : r.note}`) : "";
+    note.classList.toggle("hidden", !r.note);
+  } catch { note.classList.add("hidden"); }
+});
+$("#mail-setup").addEventListener("submit", e => {
+  e.preventDefault();
+  const body = Object.fromEntries([...new FormData(e.currentTarget)].filter(([, v]) => v));
+  busy(e.submitter, async () => {
+    const r = await api("/api/mail/setup", body);
+    toast(t("mail_connected", { e: r.email }));
+    e.target.reset();
+    mailOpen();
+  });
+});
+async function mailSignOut() {
+  if (!confirm(t("mail_signout") + "?")) return;
+  try { await api("/api/mail/signout", {}); mail.status = null; mailOpen(); mailBadge(); } catch (e) { toast(e.message, true); }
+}
+
+// ---------------------------------------------------------------- meet
+let meetTimer = null, meetState = null;
+async function meetRefresh() {
+  clearTimeout(meetTimer);
+  let st;
+  try { st = await api("/api/meet/status"); } catch (e) { return toast(e.message, true); }
+  const before = meetState && meetState.job && meetState.job.state;
+  meetState = st;
+  const m = st.meeting;
+  $("#meet-current").classList.toggle("hidden", !(m && m.url));
+  if (m && m.url) { $("#meet-current-title").textContent = m.title || t("meet_untitled"); $("#meet-link").value = m.url; }
+  $("#rec-start").classList.toggle("hidden", st.recording);
+  $("#rec-stop").classList.toggle("hidden", !st.recording);
+  $("#rec-start").disabled = !st.speech || (st.job && st.job.state === "working");
+  $("#speech-missing").classList.toggle("hidden", st.speech);
+  $("#meet-badge").classList.toggle("hidden", !st.recording);
+  const timer = $("#rec-timer");
+  timer.classList.toggle("hidden", !st.recording);
+  timer.textContent = `${String(Math.floor(st.elapsed / 60)).padStart(2, "0")}:${String(st.elapsed % 60).padStart(2, "0")}`;
+  renderJob(st);
+  if (before === "working" && st.job.state === "done") toast(t("minutes_ready", { t: st.job.title }));
+  if (st.recording || (st.job && st.job.state === "working")) meetTimer = setTimeout(meetRefresh, st.recording ? 1000 : 2500);
+}
+
+function renderJob(st) {
+  const box = $("#meet-job"), j = st.job || {};
+  if (!st.recording && j.state === "idle") return box.classList.add("hidden");
+  box.classList.remove("hidden");
+  const step = st.recording ? 0 : j.state === "working" ? (j.step === "writing" ? 2 : 1) : j.state === "done" ? 3 : -1;
+  const steps = ["step_rec", "step_transcribe", "step_write", "step_done"].map((k, i) =>
+    h("span", { class: i < step || step === 3 ? "done" : i === step ? "on" : "" }, (i < step || step === 3 ? "✓ " : i === step ? "• " : "") + t(k)));
+  const kids = [h("div", { class: "steps" }, steps)];
+  if (j.state === "failed") kids.push(h("div", { class: "via attn" }, t("minutes_failed", { e: j.error })));
+  if (j.state === "done") {
+    kids.push(h("div", {}, j.text));
+    kids.push(h("div", { class: "row" },
+      h("button", { class: "btn primary", type: "button", onclick: () => openPath(j.path) }, t("open_doc")),
+      h("button", { class: "btn", type: "button", onclick: () => { show("mail"); setTimeout(() => openComposer({ subject: j.title, body: j.text }), 300); } }, t("send_minutes"))));
+  }
+  box.replaceChildren(...kids);
+}
+
+$("#meet-new-form").addEventListener("submit", e => {
+  e.preventDefault();
+  busy(e.submitter, async () => { await api("/api/meet/new", { title: e.target.elements.title.value.trim() }); e.target.reset(); meetRefresh(); });
+});
+$("#meet-join-form").addEventListener("submit", e => {
+  e.preventDefault();
+  busy(e.submitter, async () => { await api("/api/meet/join", { link: e.target.elements.link.value.trim() }); e.target.reset(); meetRefresh(); });
+});
+$("#meet-copy").addEventListener("click", async () => {
+  const input = $("#meet-link");
+  try { await navigator.clipboard.writeText(input.value); } catch { input.select(); document.execCommand("copy"); }
+  toast(t("copied"));
+});
+$("#meet-reopen").addEventListener("click", () => api("/api/meet/join", { link: $("#meet-link").value, title: $("#meet-current-title").textContent }).catch(e => toast(e.message, true)));
+$("#meet-invite").addEventListener("click", e => busy(e.currentTarget, async () => {
+  if (!(mail.status && mail.status.configured)) await mailBadge();
+  const r = await api("/api/meet/invite", { when: $("#meet-when").value.trim(), provider: cloudName() });
+  show("mail");
+  setTimeout(() => openComposer({ subject: r.subject, body: r.body }), 300);
+}));
+$("#rec-start").addEventListener("click", e => {
+  if (!$("#rec-consent").checked) return toast(t("consent_first"), true);
+  busy(e.currentTarget, async () => { await api("/api/meet/record/start", { consent: true }); meetRefresh(); });
+});
+$("#rec-stop").addEventListener("click", e => busy(e.currentTarget, async () => {
+  await api("/api/meet/record/stop", {});
+  $("#rec-consent").checked = false;
+  meetRefresh();
+}));

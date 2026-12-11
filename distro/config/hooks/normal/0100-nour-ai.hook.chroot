@@ -6,12 +6,18 @@ locale-gen
 # The nour-ai package (config/packages.chroot) created /opt/nour/venv, with Debian's PyQt6
 # WebEngine visible through system site packages. Add the Claude SDK for cloud access.
 /opt/nour/venv/bin/pip install --no-cache-dir "anthropic>=2.19"
+# Offline speech-to-text for meeting minutes (the model itself is in /usr/share/nour/speech).
+/opt/nour/venv/bin/pip install --no-cache-dir faster-whisper numpy
 gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 
 id ollama >/dev/null 2>&1 || useradd --system --home /usr/share/ollama --shell /usr/sbin/nologin ollama
 chown -R ollama:ollama /usr/share/ollama
 install -d -m 0755 /var/lib/nour /var/cache/nour /etc/nour/keys
 install -m 0600 /dev/null /etc/nour/secrets.env
+
+# Compressed swap in memory: smoother on 4-8 GB machines.
+printf 'ALGO=zstd\nPERCENT=50\nPRIORITY=100\n' > /etc/default/zramswap
+systemctl enable zramswap.service 2>/dev/null || true
 
 systemctl --global enable nour-archive.timer
 systemctl enable nour-policy.timer

@@ -16,6 +16,8 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="nour-hub")
     ap.add_argument("--browser", action="store_true", help="open in the web browser instead of a window")
     ap.add_argument("--print-url", action="store_true", help="only print the address (for testing)")
+    ap.add_argument("--view", choices=["home", "chat", "mail", "meet", "archive", "office", "settings"],
+                    help="open on this page")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(name)s: %(message)s")
 
@@ -23,7 +25,7 @@ def main(argv=None) -> None:
     hub = Hub(cfg, open_archive(cfg, with_classifier=False), build_router(cfg))
     server, token = make_server(hub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{server.server_port}/?t={token}"
+    url = f"http://127.0.0.1:{server.server_port}/?t={token}" + (f"#{a.view}" if a.view and a.view != "home" else "")
 
     if a.print_url:
         print(url, flush=True)
@@ -48,7 +50,7 @@ def main(argv=None) -> None:
     app.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
     view = QWebEngineView()
     view.setWindowTitle("نور")
-    view.setWindowIcon(QIcon.fromTheme("nour", QIcon.fromTheme("help-about")))
+    view.setWindowIcon(QIcon.fromTheme({"mail": "nour-mail", "meet": "nour-meet"}.get(a.view, "nour"), QIcon.fromTheme("nour")))
     view.resize(1280, 820)
     view.load(QUrl(url))
     view.show()

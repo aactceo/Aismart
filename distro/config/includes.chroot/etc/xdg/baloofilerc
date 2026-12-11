@@ -1,0 +1,4 @@
+# Nour's own archive indexes documents (with OCR and meaning search); KDE's file indexer would do
+# the same work twice and slow the machine down.
+[Basic Settings]
+Indexing-Enabled=false

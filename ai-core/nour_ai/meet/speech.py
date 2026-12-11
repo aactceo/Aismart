@@ -52,7 +52,7 @@ _models: dict = {}
 
 
 def transcribe(path: Path, model: str = "small", models_dir: str = "/usr/share/nour/speech",
-               language: str | None = None) -> dict:
+               language: str | None = None, expected: tuple[str, ...] = ("ar", "en"), fallback: str = "ar") -> dict:
     """{"text", "segments": [{"start", "end", "text"}], "language", "duration", "seconds"}"""
     if not available():
         raise SpeechError("speech-to-text is not installed (faster-whisper)")
@@ -64,6 +64,10 @@ def transcribe(path: Path, model: str = "small", models_dir: str = "/usr/share/n
     audio = load_audio(path)
     t0 = time.monotonic()
     segments, info = _models[src].transcribe(audio, language=language, vad_filter=True, beam_size=1)
+    if language is None and info.language not in expected:
+        # Office meetings are in Arabic or English: a guess outside them (noise, accents) is retried
+        # in the user's language instead of producing text in the wrong language.
+        segments, info = _models[src].transcribe(audio, language=fallback, vad_filter=True, beam_size=1)
     segs = [{"start": round(s.start, 1), "end": round(s.end, 1), "text": s.text.strip()} for s in segments]
     return {"text": "\n".join(s["text"] for s in segs if s["text"]), "segments": segs, "language": info.language,
             "duration": round(info.duration, 1), "seconds": round(time.monotonic() - t0, 1)}

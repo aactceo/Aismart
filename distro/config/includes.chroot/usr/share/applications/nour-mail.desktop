@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Nour Mail
+Name[ar]=بريد نور
+GenericName=Smart email
+GenericName[ar]=البريد الذكي
+Comment=Email the assistant sorts, summarizes and answers with you
+Comment[ar]=بريد يرتّبه المساعد ويلخّصه ويكتب الردود معك
+Exec=nour-hub --view mail
+Icon=nour-mail
+Terminal=false
+Categories=Office;Network;Email;
+Keywords=mail;email;inbox;بريد;رسائل;
+StartupWMClass=nour-hub

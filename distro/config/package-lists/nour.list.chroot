@@ -35,7 +35,6 @@ tesseract-ocr-ara
 tesseract-ocr-eng
 ocrmypdf
 poppler-utils
-recoll
 # Arabic language and fonts
 locales
 fonts-noto
@@ -51,6 +50,11 @@ python3-venv
 python3-cryptography
 libnotify-bin
 curl
+# Nour Mail keeps passwords in the desktop keyring; Nour Meet records meetings for the minutes
+libsecret-tools
+ffmpeg
+# Faster on modest machines: compressed swap in memory
+zram-tools
 
 # Bilingual: Arabic and English everywhere (spelling, thesaurus, hyphenation, help, web browser)
 hunspell-ar

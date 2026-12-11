@@ -9,6 +9,9 @@ from pathlib import Path
 from nour_ai import config
 from nour_ai.archive import Archive
 from nour_ai.hub.server import Hub, make_server
+from nour_ai.mail import account as accmod
+from nour_ai.mail.service import MailService
+from nour_ai.mail.store import Store
 from nour_ai.providers.base import Provider
 from nour_ai.router import Router
 
@@ -60,7 +63,9 @@ class HubTests(unittest.TestCase):
         cfg = config.Config(archive_folders=[str(docs)])
         cls.hub = Hub(cfg, archive, Router("prefer_local", Model(), [], lambda: False),
                       profile_path=cls.tmp / "profile.toml", daemon_url=f"http://127.0.0.1:{cls.daemon.server_port}",
-                      opener=cls.opened.append, out_dir=docs, locale_path=cls.tmp / "plasma-localerc")
+                      opener=cls.opened.append, out_dir=docs, locale_path=cls.tmp / "plasma-localerc",
+                      mail=MailService(None, None, store=Store(cls.tmp / "mail.db"), account_path=cls.tmp / "mail.toml",
+                                       secrets=accmod.Secrets(cls.tmp / "s.json", use_keyring=False)))
         cls.server, cls.token = make_server(cls.hub)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.port = cls.server.server_port
@@ -83,6 +88,33 @@ class HubTests(unittest.TestCase):
         raw = r.read()
         c.close()
         return r, raw
+
+    # ----- mail and meetings
+    def test_mail_routes_without_account(self):
+        r, raw = self.req("GET", "/api/mail/status")
+        self.assertEqual((r.status, json.loads(raw)["configured"]), (200, False))
+        r, raw = self.req("POST", "/api/mail/list", {})
+        self.assertEqual(r.status, 409)
+        r, raw = self.req("POST", "/api/mail/suggest", {"email": "a@gmail.com"})
+        self.assertEqual(json.loads(raw)["account"]["imap_host"], "imap.gmail.com")
+        self.assertEqual(self.req("POST", "/api/mail/message", {"id": "x"})[0].status, 409)
+
+    def test_meet_routes(self):
+        r, raw = self.req("GET", "/api/meet/status")
+        self.assertEqual(r.status, 200)
+        self.assertIn("speech", json.loads(raw))
+        self.assertEqual(self.req("POST", "/api/meet/join", {"link": "file:///etc/passwd"})[0].status, 400)
+        self.assertEqual(self.req("POST", "/api/meet/record/start", {})[0].status, 400)  # no consent
+
+    def test_icons_are_served(self):
+        r, raw = self.req("GET", "/static/icons/mail.svg")
+        self.assertEqual(r.status, 200)
+        self.assertIn(b"<svg", raw)
+
+    def test_chat_stream_through_hub(self):
+        r, raw = self.req("POST", "/api/chat/stream", {"messages": [{"role": "user", "content": "hi"}]})
+        self.assertEqual(r.getheader("Content-Type").split(";")[0], "application/x-ndjson")
+        self.assertTrue(raw.strip())  # the fake daemon has no stream route: an error line, not a hang
 
     # ----- security
     def test_no_cookie_is_rejected(self):

@@ -32,7 +32,8 @@ class MeetService:
         self.docs_dir = docs_dir            # callable -> Path
         self.recorder = recorder or Recorder()
         self.opener = opener
-        self.transcribe = transcribe or (lambda p: speech.transcribe(p, cfg.speech_model, cfg.speech_dir))
+        self.transcribe = transcribe or (lambda p: speech.transcribe(p, cfg.speech_model, cfg.speech_dir,
+                                                                       fallback=self.language()))
         self.on_saved = on_saved
         self.language = language
         self.meeting: dict | None = None

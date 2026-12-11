@@ -1,0 +1,22 @@
+#!/bin/sh
+# Runs once per user at login: on a virtual machine or a machine with little memory, turn off the
+# desktop's blur and shorten animations, so everything responds faster. Users can turn them back on
+# in System Settings.
+marker="${XDG_CONFIG_HOME:-$HOME/.config}/nour/desktop-tuned"
+[ -e "$marker" ] && exit 0
+mkdir -p "$(dirname "$marker")"
+mem_kb=$(awk '/MemTotal/ {print $2}' /proc/meminfo)
+if systemd-detect-virt -q || [ "${mem_kb:-0}" -lt 6000000 ]; then
+  w=$(command -v kwriteconfig6 || command -v kwriteconfig5)
+  if [ -n "$w" ]; then
+    "$w" --file kwinrc --group Plugins --key blurEnabled false
+    "$w" --file kwinrc --group Plugins --key contrastEnabled false
+    "$w" --file kwinrc --group Plugins --key slidingpopupsEnabled false
+    "$w" --file kdeglobals --group KDE --key AnimationDurationFactor 0.25
+    q=$(command -v qdbus6 || command -v qdbus)
+    [ -n "$q" ] && "$q" org.kde.KWin /KWin reconfigure >/dev/null 2>&1
+  fi
+  echo lite > "$marker"
+else
+  echo full > "$marker"
+fi

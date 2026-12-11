@@ -8,7 +8,7 @@
 
 التفاصيل في [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-*English:* Nour OS is an installable, AI-based operating system built on Debian 13. Its assistant works fully offline with a bundled local model and can use cloud services such as Claude when online. The whole system is bilingual, Arabic and English: switch with the language button in Nour (it also switches the desktop at next login).
+*English:* Nour OS is an installable, AI-based operating system built on Debian 13. Its assistant works fully offline with a bundled local model (Qwen3 1.7B, Apache-2.0) and can use cloud services such as Claude when online. It includes smart mail (IMAP/SMTP, sorted and drafted by the assistant) and audio/video meetings with offline AI minutes. The whole system is bilingual, Arabic and English: switch with the language button in Nour (it also switches the desktop at next login).
 
 ## مكونات المشروع
 | المجلد | المحتوى |
@@ -51,10 +51,17 @@ sudo ./distro/build.sh
 الناتج في `distro/work/*.iso`، ويُحرق على فلاشة USB للتثبيت.
 
 ## واجهة نور
-تُفتح تلقائياً عند تسجيل الدخول، أو من قائمة التطبيقات باسم "نور"، أو بالاختصار Meta+N. وتجمع المساعد والأرشيف والمكتب والإعدادات والتحديثات في مكان واحد.
+تُفتح تلقائياً عند تسجيل الدخول، أو من قائمة التطبيقات باسم "نور"، أو بالاختصار Meta+N. تجمع في مكان واحد المساعد والبريد والاجتماعات والأرشيف والمكتب والإعدادات والتحديثات، بأيقونات ثلاثية الأبعاد (تُولَّد بـ `distro/tools/make-icons.py`).
 ```bash
 nour-hub
 ```
+```bash
+nour-hub --view mail
+```
+
+- **المساعد:** تظهر الإجابة كلمة بكلمة أثناء كتابتها، ويمكن إيقافها. يبقى النموذج المحلي في الذاكرة، ويتوقف الأرشيف عن التصنيف أثناء استخدام المساعد، فلا يتأخر الرد.
+- **البريد الذكي (بريد نور):** يعمل مع أي بريد يدعم IMAP وSMTP، مثل بريد الجهة وGmail وYahoo وiCloud. تُحفظ كلمة المرور في حافظة كلمات المرور. يفرز المساعد الوارد على الجهاز نفسه إلى: عاجل، ويحتاج رداً، واجتماعات، وفواتير، ونشرات، وللاطلاع. ويلخّص الرسائل ويستخرج المهام ويترجم ويكتب الردود والرسائل الجديدة ويحسّن الصياغة. تُعرض الرسائل نصاً فقط، فلا صور خارجية ولا سكربتات. يمكن للجهة تحديد خادم بريدها في السياسة (القسم `[mail]`). بريد Microsoft (Outlook) يتطلب تسجيل دخول OAuth، وهو غير مدعوم بعد.
+- **الاجتماعات (اجتماعات نور):** اجتماعات بالصوت والصورة عبر Jitsi Meet، برابط عشوائي يصعب تخمينه، ويمكن للجهة تشغيل خادمها الخاص (القسم `[meet]`). يكتب المساعد الدعوة بالبريد. وبعد موافقة المشاركين، يسجّل نور الاجتماع ويحوّله إلى نص على الجهاز دون إنترنت (faster-whisper)، ثم يكتب محضراً فيه الملخص والقرارات والمهام. يُحفظ المحضر مستنداً في «اجتماعات نور» ويمكن إرساله بالبريد، ويُحذف التسجيل الصوتي بعد كتابة المحضر.
 
 ## الاستخدام من سطر الأوامر
 ```bash

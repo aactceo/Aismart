@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Nour Meet
+Name[ar]=اجتماعات نور
+GenericName=Calls and video meetings
+GenericName[ar]=الاتصالات والاجتماعات المرئية
+Comment=Audio and video meetings with minutes written by the assistant
+Comment[ar]=اجتماعات بالصوت والصورة ومحضر يكتبه المساعد
+Exec=nour-hub --view meet
+Icon=nour-meet
+Terminal=false
+Categories=Office;Network;VideoConference;
+Keywords=meeting;call;video;اجتماع;اتصال;مكالمة;فيديو;
+StartupWMClass=nour-hub

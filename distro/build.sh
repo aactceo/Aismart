@@ -10,6 +10,8 @@ WORK="${WORK:-$HERE/work}"
 NOUR_LOCAL_MODEL="${NOUR_LOCAL_MODEL:-qwen3:1.7b}"
 # Multilingual embedding model (Arabic + English) for searching the archive by meaning.
 NOUR_EMBED_MODEL="${NOUR_EMBED_MODEL:-bge-m3}"
+# Offline speech-to-text model for meeting minutes (faster-whisper / CTranslate2 format, MIT license).
+NOUR_SPEECH_MODEL="${NOUR_SPEECH_MODEL:-small}"
 # Ollama runtime used to serve the local model. Set OLLAMA_URL to pin a specific release;
 # by default the current release is tried in both archive formats Ollama has published.
 OLLAMA_URL="${OLLAMA_URL:-}"
@@ -100,6 +102,14 @@ for _ in $(seq 30); do curl -fs http://127.0.0.1:11555/api/tags >/dev/null && br
 OLLAMA_HOST=127.0.0.1:11555 "$INC/usr/local/bin/ollama" pull "$NOUR_LOCAL_MODEL"
 OLLAMA_HOST=127.0.0.1:11555 "$INC/usr/local/bin/ollama" pull "$NOUR_EMBED_MODEL"
 kill $OLLAMA_PID; wait $OLLAMA_PID 2>/dev/null || true
+# Speech-to-text model, so meeting minutes work with no internet.
+SPEECH="$INC/usr/share/nour/speech/$NOUR_SPEECH_MODEL"
+mkdir -p "$SPEECH"
+for f in config.json model.bin tokenizer.json vocabulary.txt; do
+  curl -fL --retry 3 -o "$SPEECH/$f" "https://huggingface.co/Systran/faster-whisper-$NOUR_SPEECH_MODEL/resolve/main/$f"
+done
+du -sh "$SPEECH"
+sed -i "s|^speech_model = .*|speech_model = \"$NOUR_SPEECH_MODEL\"|" "$INC/etc/nour/ai.toml"
 # Only the [local] section's model: the [[cloud]] entries have model lines too.
 sed -i "/^\[local\]/,/^\[/ s|^model = .*|model = \"$NOUR_LOCAL_MODEL\"|; s|^embed_model = .*|embed_model = \"$NOUR_EMBED_MODEL\"|" "$INC/etc/nour/ai.toml"
 

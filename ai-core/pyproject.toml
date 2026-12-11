@@ -1,6 +1,6 @@
 [project]
 name = "nour-ai"
-version = "0.6.2"
+version = "0.7.0"
 authors = [{ name = "Ashraf Al Tarawneh (a.altarawneh)" }]
 license = { text = "Apache-2.0" }
 description = "Nour OS AI core: offline-first assistant, cloud routing and update notifier"
@@ -25,4 +25,4 @@ build-backend = "setuptools.build_meta"
 include = ["nour_ai*"]
 
 [tool.setuptools.package-data]
-nour_ai = ["hub/static/*"]
+nour_ai = ["hub/static/*", "hub/static/icons/*"]
