@@ -26,20 +26,41 @@ class ClaudeProvider(Provider):
                                                base_url=self.base_url)
         return self._client
 
-    def chat(self, messages: list[Message], system: str | None = None) -> str:
-        kwargs = {"system": system} if system else {}
+    def _params(self, messages: list[Message], system: str | None) -> dict:
+        return dict(
+            model=self.model,
+            max_tokens=16000,
+            thinking={"type": "adaptive"},
+            output_config={"effort": "medium"},
+            # On a policy decline, the API re-runs the request on a suitable fallback model.
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",
+            messages=list(messages),
+            **({"system": system} if system else {}),
+        )
+
+    def stream(self, messages: list[Message], system: str | None = None):
         try:
-            response = self._get_client().beta.messages.create(
-                model=self.model,
-                max_tokens=16000,
-                thinking={"type": "adaptive"},
-                output_config={"effort": "medium"},
-                # On a policy decline, the API re-runs the request on a suitable fallback model.
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-                messages=list(messages),
-                **kwargs,
-            )
+            with self._get_client().beta.messages.stream(**self._params(messages, system)) as stream:
+                got = False
+                for text in stream.text_stream:
+                    got = got or bool(text)
+                    yield text
+                final = stream.get_final_message()
+        except anthropic.AuthenticationError as e:
+            raise ProviderError("Claude: invalid API key") from e
+        except anthropic.RateLimitError as e:
+            raise ProviderError("Claude: rate limited, try again later") from e
+        except anthropic.APIStatusError as e:
+            raise ProviderError(f"Claude: API error {e.status_code}") from e
+        except anthropic.APIConnectionError as e:
+            raise ProviderError("Claude: network error") from e
+        if final.stop_reason == "refusal" and not got:
+            raise ProviderError("Claude declined this request")
+
+    def chat(self, messages: list[Message], system: str | None = None) -> str:
+        try:
+            response = self._get_client().beta.messages.create(**self._params(messages, system))
         except anthropic.AuthenticationError as e:
             raise ProviderError("Claude: invalid API key") from e
         except anthropic.RateLimitError as e:

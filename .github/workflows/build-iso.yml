@@ -17,7 +17,7 @@ on:
     inputs:
       local_model:
         description: "Local chat model shipped in the ISO (Ollama name)"
-        default: "qwen2.5:3b"
+        default: "qwen3:1.7b"
       embed_model:
         description: "Embedding model for the smart archive"
         default: "bge-m3"
@@ -48,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 330
     env:
-      NOUR_LOCAL_MODEL: ${{ inputs.local_model || 'qwen2.5:3b' }}
+      NOUR_LOCAL_MODEL: ${{ inputs.local_model || 'qwen3:1.7b' }}
       NOUR_EMBED_MODEL: ${{ inputs.embed_model || 'bge-m3' }}
     steps:
       - name: Free disk space (the build needs ~40 GB)

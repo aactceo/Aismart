@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable
+from typing import Callable, Iterator
 
 from .providers.base import Message, Provider, ProviderError
 
@@ -52,4 +52,30 @@ class Router:
                 return answer
             except ProviderError as e:
                 errors.append(f"{provider.name}: {e}")
+        raise ProviderError("no provider could answer: " + "; ".join(errors))
+
+    def ask_stream(self, messages: list[Message], private: bool = False, prefer: str | None = None,
+                   system: str | None = None) -> Iterator[dict]:
+        """Yield {"provider", "local"} once a provider starts answering, then {"text": piece} as it writes.
+        If a provider fails before its first piece, the next one is tried; after that the error is raised."""
+        errors = []
+        for provider in self.candidates(private, prefer):
+            pieces: list[str] = []
+            try:
+                for piece in provider.stream(messages, system or SYSTEM_PROMPT):
+                    if not pieces:
+                        yield {"provider": provider.name, "local": provider.is_local}
+                    pieces.append(piece)
+                    yield {"text": piece}
+            except ProviderError as e:
+                if pieces:
+                    raise
+                errors.append(f"{provider.name}: {e}")
+                continue
+            if not pieces:
+                errors.append(f"{provider.name}: empty answer")
+                continue
+            if self.on_answer:
+                self.on_answer(Answer("".join(pieces), provider.name, provider.is_local))
+            return
         raise ProviderError("no provider could answer: " + "; ".join(errors))

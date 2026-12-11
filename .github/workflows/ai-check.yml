@@ -31,12 +31,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Offline speech-to-text (meeting notes)
+        shell: bash
         run: |
+          set -o pipefail
           sudo apt-get install -y -qq espeak-ng ffmpeg >/dev/null
-          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q faster-whisper
-          python3 - <<'PY'
-          import subprocess
-          en = "Welcome everyone. Today we agreed that Sara will send the budget report by Thursday, and the team will meet again next Monday."
-          subprocess.run(["espeak-ng", "-v", "en", "-s", "150", "-w", "/tmp/en.wav", en], check=True)
-          PY
-          /tmp/v/bin/python .github/scripts/stt-check.py /tmp/en.wav | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q faster-whisper numpy
+          espeak-ng -v en -s 150 -w /tmp/en.wav "Welcome everyone. Today we agreed that Sara will send the budget report by Thursday, and the team will meet again next Monday."
+          espeak-ng -v ar -s 140 -w /tmp/ar.wav "مرحباً بالجميع. اتفقنا اليوم على أن ترسل سارة تقرير الميزانية يوم الخميس، وأن يجتمع الفريق مرة أخرى يوم الاثنين."
+          for f in /tmp/en.wav /tmp/ar.wav; do /tmp/v/bin/python .github/scripts/stt-check.py $f small | tee -a "$GITHUB_STEP_SUMMARY"; done

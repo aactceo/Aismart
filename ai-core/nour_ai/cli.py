@@ -87,6 +87,17 @@ def cmd_notify_watch(a):
         time.sleep(a.interval)
 
 
+def _assistant_quiet(cfg, quiet_seconds: int = 180) -> bool:
+    """True when nobody is using the assistant now or was a moment ago."""
+    try:
+        with urllib.request.urlopen(f"http://{cfg.api_listen}/status", timeout=3) as r:
+            st = json.loads(r.read())
+    except (urllib.error.URLError, OSError, ValueError):
+        return True
+    idle = st.get("idle_seconds")
+    return not st.get("busy") and (idle is None or idle >= quiet_seconds)
+
+
 def _archive_cmd(a):
     """Archive commands run in-process as the current user: each user's index stays in their home."""
     import logging
@@ -94,7 +105,11 @@ def _archive_cmd(a):
     from pathlib import Path
     from .runtime import build_router, open_archive
     cfg = config.load()
-    arc = open_archive(cfg, with_classifier=a.action == "scan" and not getattr(a, "no_classify", False))
+    classify = a.action == "scan" and not getattr(a, "no_classify", False)
+    if classify and a.action == "scan" and not _assistant_quiet(cfg):
+        # Classifying uses the same local model as the assistant: never make a person wait for it.
+        classify = False
+    arc = open_archive(cfg, with_classifier=classify)
     try:
         if a.action == "scan":
             folders = [Path(f) for f in (a.folders or cfg.archive_folders)]

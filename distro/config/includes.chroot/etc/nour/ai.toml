@@ -8,7 +8,7 @@ mode = "prefer_local"
 
 [local]
 url = "http://127.0.0.1:11434"
-model = "qwen2.5:3b"
+model = "qwen3:1.7b"
 
 [[cloud]]
 name = "claude"
@@ -42,9 +42,25 @@ db = "~/.local/share/nour/archive.db"
 embed_model = "bge-m3"
 # Classify documents with the local model (never sent to the cloud).
 auto_classify = true
-classify_per_scan = 50
+# Few at a time, and only while the assistant is idle, so chatting stays fast.
+classify_per_scan = 10
 # How close in meaning a passage must be to count as a match (0-1).
 min_similarity = 0.45
+
+[mail]
+# An organization can point Nour Mail at its own server (here or in its signed policy):
+# imap_host = "mail.example.gov"
+# imap_port = 993
+# smtp_host = "mail.example.gov"
+# smtp_port = 465
+# smtp_security = "ssl"        # or "starttls" (port 587)
+# domain = "example.gov"       # only addresses of this domain use these servers
+
+[meet]
+# Video meetings run on Jitsi Meet. An organization can run its own server and set it here.
+server = "https://meet.jit.si"
+# Offline speech-to-text for meeting minutes (faster-whisper), shipped in /usr/share/nour/speech.
+speech_model = "small"
 
 [api]
 listen = "127.0.0.1:8765"

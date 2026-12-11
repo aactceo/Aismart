@@ -226,38 +226,103 @@ $("#command-form").addEventListener("submit", e => {
 
 // ---------------------------------------------------------------- chat
 let history = [];
+let chatAbort = null;   // the answer being written, if any
 function renderChatEmpty() {
   if (!history.length) $("#chat-log").replaceChildren(h("div", { class: "chat-empty" }, t("chat_empty")));
 }
+
+// Reads a JSON-lines answer as it arrives and calls onEvent for each line.
+async function streamApi(path, body, onEvent, signal) {
+  const res = await fetch(path, { method: "POST", credentials: "same-origin", signal,
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok || !res.body) {
+    let data = {}; try { data = await res.json(); } catch { /* empty */ }
+    throw new Error(friendlyError(data.error || `HTTP ${res.status}`));
+  }
+  const reader = res.body.getReader(), dec = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl;
+    while ((nl = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+      if (line) onEvent(JSON.parse(line));
+    }
+  }
+}
+
+function setChatBusy(on) {
+  $("#chat-send").classList.toggle("hidden", on);
+  $("#chat-stop").classList.toggle("hidden", !on);
+}
+
 async function sendChat(text) {
+  if (chatAbort) return;
   const log = $("#chat-log");
   if (!history.length) log.replaceChildren();
   history.push({ role: "user", content: text });
   log.append(h("div", { class: "msg user" }, text));
-  const pending = h("div", { class: "msg assistant pending" }, t("thinking"));
-  log.append(pending);
-  pending.scrollIntoView({ block: "end", behavior: "smooth" });
+  const body = h("div", { class: "msg-text" });
+  const status = h("div", { class: "wait" }, h("span", { class: "dots" }, h("i"), h("i"), h("i")), h("span", {}, t("thinking")));
+  const bubble = h("div", { class: "msg assistant pending" }, status, body);
+  log.append(bubble);
+  bubble.scrollIntoView({ block: "end", behavior: "smooth" });
+
+  // If the first words take a while, say why instead of looking frozen.
+  const started = Date.now();
+  const loaded = (lastStatus && lastStatus.service && lastStatus.service.local_loaded) !== false;
+  const tick = setInterval(() => {
+    const s = Math.round((Date.now() - started) / 1000);
+    status.lastChild.textContent = s < 6 ? t("thinking") : t(loaded ? "still_thinking" : "loading_model", { s });
+  }, 1000);
+
+  chatAbort = new AbortController();
+  setChatBusy(true);
+  let text_ = "", via = null, failed = null;
   try {
-    const res = await api("/api/chat", { messages: history, private: $("#chat-private").checked });
-    history.push({ role: "assistant", content: res.text });
-    pending.className = "msg assistant";
-    pending.replaceChildren(res.text, h("span", { class: "via" }, res.local ? t("answered_local") : t("answered_via", { p: res.provider })));
+    await streamApi("/api/chat/stream", { messages: history, private: $("#chat-private").checked }, ev => {
+      if (ev.error) { failed = friendlyError(ev.error); return; }
+      if (ev.provider) via = ev;
+      if (ev.text) {
+        if (!text_) { status.remove(); bubble.classList.remove("pending"); bubble.classList.add("writing"); }
+        text_ += ev.text;
+        body.textContent = text_;
+        bubble.scrollIntoView({ block: "end" });
+      }
+    }, chatAbort.signal);
   } catch (e) {
-    history.pop();
-    pending.className = "msg assistant";
-    pending.textContent = e.message;
+    failed = e.name === "AbortError" ? (text_ ? null : t("stopped")) : e.message;
+  } finally {
+    clearInterval(tick);
+    chatAbort = null;
+    setChatBusy(false);
   }
-  pending.scrollIntoView({ block: "end", behavior: "smooth" });
+  status.remove();
+  bubble.className = "msg assistant";
+  if (text_) {
+    history.push({ role: "assistant", content: text_ });
+    if (failed) bubble.append(h("span", { class: "via attn" }, failed));
+    else if (via) bubble.append(h("span", { class: "via" }, via.local ? t("answered_local") : t("answered_via", { p: via.provider })));
+  } else {
+    history.pop();
+    bubble.classList.add("failed");
+    body.textContent = failed || t("no_answer");
+    bubble.append(h("button", { class: "btn small", type: "button", onclick: () => { bubble.previousSibling.remove(); bubble.remove(); sendChat(text); } }, t("retry")));
+  }
+  bubble.scrollIntoView({ block: "end", behavior: "smooth" });
 }
 $("#chat-form").addEventListener("submit", e => {
   e.preventDefault();
   const t = $("#chat-input").value.trim();
-  if (t) { $("#chat-input").value = ""; sendChat(t); }
+  if (t && !chatAbort) { $("#chat-input").value = ""; sendChat(t); }
 });
+$("#chat-stop").addEventListener("click", () => chatAbort && chatAbort.abort());
 $("#chat-input").addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#chat-form").requestSubmit(); }
 });
-$("#chat-clear").addEventListener("click", () => { history = []; renderChatEmpty(); });
+$("#chat-clear").addEventListener("click", () => { if (chatAbort) chatAbort.abort(); history = []; renderChatEmpty(); });
 
 // ---------------------------------------------------------------- archive
 let category = null;

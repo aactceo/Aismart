@@ -35,7 +35,7 @@ class CloudProvider:
 class Config:
     mode: str = "prefer_local"
     local_url: str = "http://127.0.0.1:11434"
-    local_model: str = "qwen2.5:3b"
+    local_model: str = "qwen3:1.7b"
     cloud: list[CloudProvider] = field(default_factory=list)
     connectivity_hosts: list[str] = field(default_factory=lambda: ["1.1.1.1:443", "8.8.8.8:443"])
     check_interval: int = 30
@@ -48,8 +48,14 @@ class Config:
     archive_db: str = "~/.local/share/nour/archive.db"
     embed_model: str = "bge-m3"
     auto_classify: bool = True
-    classify_per_scan: int = 50
+    classify_per_scan: int = 10
     min_similarity: float = 0.45
+    # Nour Mail: an organization can preset its own mail server ([mail] imap_host, smtp_host, ...).
+    mail: dict = field(default_factory=dict)
+    # Nour Meet: the video meeting server (an organization can run its own Jitsi Meet) and speech model.
+    meet_server: str = "https://meet.jit.si"
+    speech_model: str = "small"
+    speech_dir: str = "/usr/share/nour/speech"
     # Set only by an organization policy:
     organization: dict = field(default_factory=dict)  # {"name": ..., "support": ...}
     force_private: bool = False                       # every request stays on the machine
@@ -87,10 +93,18 @@ def _merge(cfg: Config, data: dict) -> Config:
     cfg.auto_classify = bool(arc.get("auto_classify", cfg.auto_classify))
     cfg.classify_per_scan = int(arc.get("classify_per_scan", cfg.classify_per_scan))
     cfg.min_similarity = float(arc.get("min_similarity", cfg.min_similarity))
+    mail = data.get("mail", {})
+    if mail:
+        cfg.mail = cfg.mail | {k: mail[k] for k in ("imap_host", "imap_port", "smtp_host", "smtp_port",
+                                                     "smtp_security", "domain") if k in mail}
+    meet = data.get("meet", {})
+    cfg.meet_server = str(meet.get("server", cfg.meet_server)).rstrip("/")
+    cfg.speech_model = meet.get("speech_model", cfg.speech_model)
+    cfg.speech_dir = meet.get("speech_dir", cfg.speech_dir)
     return cfg
 
 
-POLICY_SECTIONS = {"organization", "policy", "ai", "local", "cloud", "network", "updates", "archive"}
+POLICY_SECTIONS = {"organization", "policy", "ai", "local", "cloud", "network", "updates", "archive", "mail", "meet"}
 
 
 def apply_policy(cfg: Config, policy: dict) -> Config:

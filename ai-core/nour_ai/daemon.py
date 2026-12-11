@@ -32,6 +32,24 @@ class Service:
                              force_private=cfg.force_private, on_answer=self._audit if cfg.audit else None)
         self.updates = updates or UpdateManager(cfg.update_manifest_url, keys_dir=Path(cfg.update_keys_dir))
         self._stop = threading.Event()
+        self.last_request = 0.0  # when someone last asked (the archive waits for quiet moments)
+        self.active = 0          # answers being written now
+        self._active_lock = threading.Lock()
+
+    def keep_warm(self) -> None:
+        """Load the local model at start, and again whenever the runtime has dropped it, so a
+        question never waits for the model to be read from disk."""
+        while not self._stop.is_set():
+            if self.local.available() and not self.local.loaded():
+                log.info("loading the local model %s", self.cfg.local_model)
+                if self.local.warm():
+                    log.info("local model ready")
+            self._stop.wait(60)
+
+    def busy(self, delta: int) -> None:
+        with self._active_lock:
+            self.active += delta
+            self.last_request = time.time()
 
     def _audit(self, answer) -> None:
         """Organization audit: which service answered and when. Never the question or the answer."""
@@ -67,6 +85,9 @@ class Service:
             "online": bool(self.monitor.online),
             "local_model": self.cfg.local_model,
             "local_ready": self.local.available(),
+            "local_loaded": self.local.loaded(),
+            "busy": self.active > 0,
+            "idle_seconds": int(time.time() - self.last_request) if self.last_request else None,
             "cloud": [{"name": p.name, "ready": p.available()} for p in self.cloud],
             "organization": self.cfg.organization or None,
             "force_private": self.cfg.force_private,
@@ -103,15 +124,47 @@ def make_handler(service: Service):
                 return self._send(400, {"error": "invalid JSON"})
             if self.path == "/ask":
                 messages = body.get("messages") or [{"role": "user", "content": body.get("prompt", "")}]
+                service.busy(+1)
                 try:
                     ans = service.router.ask(messages, private=bool(body.get("private")), prefer=body.get("provider"))
                 except ProviderError as e:
                     return self._send(503, {"error": str(e)})
+                finally:
+                    service.busy(-1)
                 return self._send(200, {"text": ans.text, "provider": ans.provider, "local": ans.local})
+            if self.path == "/ask/stream":
+                return self._stream(body)
             if self.path == "/updates/check":
                 st = service.check_updates()
                 return self._send(200, {**asdict(st), "has_updates": st.has_updates})
             self._send(404, {"error": "not found"})
+
+        def _stream(self, body: dict) -> None:
+            """The answer as JSON lines while it is written. If the caller goes away, writing fails,
+            the generator is closed, and that drops the model's connection, which stops it."""
+            messages = body.get("messages") or [{"role": "user", "content": body.get("prompt", "")}]
+            gen = service.router.ask_stream(messages, private=bool(body.get("private")), prefer=body.get("provider"),
+                                            system=body.get("system"))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()  # HTTP/1.0: the end of the answer is the end of the connection
+            service.busy(+1)
+            try:
+                for event in gen:
+                    self.wfile.write(json.dumps(event, ensure_ascii=False).encode() + b"\n")
+                    self.wfile.flush()
+                self.wfile.write(b'{"done": true}\n')
+            except ProviderError as e:
+                try:
+                    self.wfile.write(json.dumps({"error": str(e)}, ensure_ascii=False).encode() + b"\n")
+                except OSError:
+                    pass
+            except OSError:
+                log.info("answer cancelled by the caller")
+            finally:
+                gen.close()
+                service.busy(-1)
 
         def log_message(self, fmt, *args):
             log.debug(fmt, *args)
@@ -130,6 +183,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
     service = Service(config.load())
     threading.Thread(target=service.watch_network, daemon=True).start()
+    threading.Thread(target=service.keep_warm, daemon=True).start()
     server = serve(service)
     log.info("listening on %s (mode=%s)", service.cfg.api_listen, service.cfg.mode)
     server.serve_forever()

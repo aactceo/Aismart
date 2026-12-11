@@ -2,7 +2,7 @@
 Description=Index documents for the Nour smart archive every 15 minutes
 
 [Timer]
-OnStartupSec=3min
+OnStartupSec=10min
 OnUnitInactiveSec=15min
 
 [Install]

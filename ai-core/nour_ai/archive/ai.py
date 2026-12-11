@@ -50,11 +50,12 @@ def make_classifier(local: Provider):
     return classify
 
 
-def answer(question: str, archive: Archive, router: Router, private: bool = True,
-           provider: str | None = None, limit: int = 6) -> dict:
-    """Find the relevant documents, then let the assistant answer from them.
+def answer(question: str, archive: Archive | None, router: Router, private: bool = True,
+           provider: str | None = None, limit: int = 6, hits: list | None = None) -> dict:
+    """Find the relevant documents (or use the hits given), then let the assistant answer from them.
     private=True (the default) keeps document contents on this machine."""
-    hits = archive.search(question, limit=limit)
+    if hits is None:
+        hits = archive.search(question, limit=limit)
     if not hits:
         return {"text": "لم أجد مستندات مطابقة في الأرشيف.", "sources": [], "provider": None}
     blocks = []

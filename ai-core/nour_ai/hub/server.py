@@ -40,7 +40,7 @@ class Hub:
 
     def __init__(self, cfg: config.Config, archive, router, profile_path: Path = assistant.PROFILE,
                  daemon_url: str | None = None, opener=None, out_dir: Path | None = None,
-                 locale_path: Path | None = PLASMA_LOCALE):
+                 locale_path: Path | None = PLASMA_LOCALE, mail=None, meet=None):
         self.cfg = cfg
         self.archive = archive
         self.router = router
@@ -51,6 +51,11 @@ class Hub:
         self.locale_path = locale_path
         self.lock = threading.Lock()  # one archive operation at a time
         self.created: set[str] = set()
+        from ..mail.service import MailService
+        from ..meet.service import MeetService
+        self.mail = mail or MailService(router, getattr(router, "local", None), cfg.mail, profile=self.profile)
+        self.meet = meet or MeetService(cfg, router, docs_dir=assistant.documents_dir,
+                                        on_saved=self.created.add, language=self.language)
 
     # ----- system service
     def _daemon(self, path: str, body: dict | None = None, timeout: float = 600) -> dict:
@@ -86,6 +91,22 @@ class Hub:
         return self._daemon("/ask", {"messages": msgs, "private": bool(body.get("private")),
                                      "provider": body.get("provider")})
 
+    def chat_stream(self, body: dict):
+        """The answer as it is written: yields JSON-ready events from the system service."""
+        from ..providers._http import post_ndjson
+        from ..providers.base import ProviderError
+        msgs = body.get("messages")
+        if not isinstance(msgs, list) or not msgs:
+            yield {"error": "messages required"}
+            return
+        msgs = [{"role": m.get("role"), "content": str(m.get("content", ""))} for m in msgs[-20:]
+                if isinstance(m, dict) and m.get("role") in ("user", "assistant")]
+        try:
+            yield from post_ndjson(self.daemon + "/ask/stream", {"messages": msgs, "private": bool(body.get("private")),
+                                                                 "provider": body.get("provider")}, timeout=300)
+        except ProviderError as e:
+            yield {"error": "service_unavailable" if "cannot reach" in str(e) else str(e)}
+
     def _hit(self, h) -> dict:
         d = asdict(h)
         d["name"] = Path(h.path).name
@@ -109,8 +130,9 @@ class Hub:
         if not q:
             return {"error": "question required", "_status": 400}
         cloud = body.get("provider")
-        with self.lock:
-            return answer(q, self.archive, self.router, private=not cloud, provider=cloud)
+        with self.lock:  # only the search needs the archive; the answer can take a while
+            hits = self.archive.search(q, limit=6)
+        return answer(q, None, self.router, private=not cloud, provider=cloud, hits=hits)
 
     def scan(self) -> dict:
         folders = [Path(f) for f in self.cfg.archive_folders]
@@ -225,6 +247,36 @@ ROUTES = {
 }
 
 
+def _mail(call):
+    from ..mail.service import guarded
+    return guarded(call)
+
+
+ROUTES.update({
+    ("GET", "/api/mail/status"): lambda hub, body: hub.mail.status(),
+    ("POST", "/api/mail/suggest"): lambda hub, body: hub.mail.suggest(body),
+    ("POST", "/api/mail/setup"): lambda hub, body: hub.mail.setup(body),
+    ("POST", "/api/mail/signout"): lambda hub, body: hub.mail.sign_out(),
+    ("POST", "/api/mail/sync"): _mail(lambda m, body: m.sync(str(body.get("folder") or "INBOX"))),
+    ("POST", "/api/mail/triage"): _mail(lambda m, body: m.triage()),
+    ("POST", "/api/mail/list"): _mail(lambda m, body: m.list(body)),
+    ("POST", "/api/mail/message"): _mail(lambda m, body: m.message(body)),
+    ("POST", "/api/mail/send"): _mail(lambda m, body: m.send(body)),
+    ("POST", "/api/mail/assist"): _mail(lambda m, body: m.assist(body)),
+    ("GET", "/api/meet/status"): lambda hub, body: hub.meet.status(),
+    ("POST", "/api/meet/new"): lambda hub, body: hub.meet.new(body),
+    ("POST", "/api/meet/join"): lambda hub, body: hub.meet.join(body),
+    ("POST", "/api/meet/invite"): lambda hub, body: hub.meet.invite_draft(body),
+    ("POST", "/api/meet/record/start"): lambda hub, body: hub.meet.record_start(body),
+    ("POST", "/api/meet/record/stop"): lambda hub, body: hub.meet.record_stop(body),
+})
+
+
+STREAMS = {
+    "/api/chat/stream": Hub.chat_stream,
+}
+
+
 def make_server(hub: Hub, token: str | None = None, port: int = 0) -> tuple[ThreadingHTTPServer, str]:
     token = token or secrets.token_urlsafe(32)
 
@@ -273,26 +325,63 @@ def make_server(hub: Hub, token: str | None = None, port: int = 0) -> tuple[Thre
                 return self._json(401, {"error": "unauthorized"})
             if method == "GET" and url.path.startswith("/static/"):
                 return self._static(url.path[len("/static/"):])
+            if method == "POST" and url.path in STREAMS:
+                body = self._read_json()
+                if body is None:
+                    return
+                return self._stream_out(STREAMS[url.path](hub, body))
             route = ROUTES.get((method, url.path))
             if not route:
                 return self._json(404, {"error": "not found"})
             body = {}
             if method == "POST":
-                if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
-                    return self._json(415, {"error": "JSON required"})  # also blocks simple cross-site form posts
-                length = int(self.headers.get("Content-Length") or 0)
-                if length > MAX_BODY:
-                    return self._json(413, {"error": "too large"})
-                try:
-                    body = json.loads(self.rfile.read(length) or b"{}")
-                except ValueError:
-                    return self._json(400, {"error": "invalid JSON"})
+                body = self._read_json()
+                if body is None:
+                    return
             try:
                 res = route(hub, body)
             except Exception as e:
                 log.exception("API error on %s", url.path)
                 return self._json(500, {"error": str(e)})
             self._json(res.pop("_status", 200) if isinstance(res, dict) else 200, res)
+
+        def _read_json(self):
+            """The request's JSON body, or None after answering with an error."""
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                self._json(415, {"error": "JSON required"})  # also blocks simple cross-site form posts
+                return None
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                self._json(413, {"error": "too large"})
+                return None
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                self._json(400, {"error": "invalid JSON"})
+                return None
+            if not isinstance(body, dict):
+                self._json(400, {"error": "JSON object required"})
+                return None
+            return body
+
+        def _stream_out(self, events):
+            """Send events as JSON lines while they are produced. Closing the window or pressing
+            Stop drops the connection: the write fails and the generator is closed, which cancels
+            the work upstream."""
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            try:
+                for ev in events:
+                    self.wfile.write(json.dumps(ev, ensure_ascii=False).encode() + b"\n")
+                    self.wfile.flush()
+            except OSError:
+                pass
+            finally:
+                events.close()
+            self.close_connection = True
 
         def _static(self, name: str):
             p = (STATIC / name).resolve()

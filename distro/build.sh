@@ -7,7 +7,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
 WORK="${WORK:-$HERE/work}"
 # The local model shipped inside the ISO so the assistant works with no internet at all.
-NOUR_LOCAL_MODEL="${NOUR_LOCAL_MODEL:-qwen2.5:3b}"
+NOUR_LOCAL_MODEL="${NOUR_LOCAL_MODEL:-qwen3:1.7b}"
 # Multilingual embedding model (Arabic + English) for searching the archive by meaning.
 NOUR_EMBED_MODEL="${NOUR_EMBED_MODEL:-bge-m3}"
 # Ollama runtime used to serve the local model. Set OLLAMA_URL to pin a specific release;
