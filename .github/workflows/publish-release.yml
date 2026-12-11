@@ -1,20 +1,19 @@
-# Publish an ISO that was already built (the "nour-os-iso" artifact of a build run)
-# as a GitHub release, together with NourOS-Setup.exe. No rebuild: about 5 minutes.
-# If the release already exists, only NourOS-Setup.exe (and its checksum) is rebuilt
-# and replaced: about 1 minute.
-# Run it from the Actions tab -> "Publish release" -> Run workflow. Leave the fields empty
-# to publish the most recent build.
+# Two uses, from the Actions tab -> "Publish release" -> Run workflow:
+# - Fields empty: rebuild NourOS-Setup.exe of the latest release (about 1 minute), e.g. after
+#   a fix to the Windows setup. A tag rebuilds the EXE of that release instead.
+# - A build run ID: publish an ISO that was already built (its "nour-os-iso" artifact) as a
+#   new release with NourOS-Setup.exe, without rebuilding (about 5 minutes).
 name: Publish release
 
 on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: "Build run ID (empty: the most recent build)"
+        description: "Build run ID to publish as a new release (empty: rebuild the setup EXE of the latest release)"
         required: false
         default: ""
       tag:
-        description: "Release tag, e.g. v0.6.0 (empty: taken from the build)"
+        description: "Release tag, e.g. v0.7.0 (empty: the latest release, or taken from the build)"
         required: false
         default: ""
 
@@ -32,39 +31,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Find the build
-        id: find
-        run: |
-          if [ -z "$RUN_ID" ]; then
-            RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=nour-os-iso&per_page=20" \
-              --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id')
-          fi
-          [ -n "$RUN_ID" ] && [ "$RUN_ID" != null ] || { echo "::error::No build with a nour-os-iso artifact was found (artifacts are kept 14 days). Build again first."; exit 1; }
-          echo "Build run: $RUN_ID"
-          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
-
-      - name: Fetch the build
-        run: |
-          mkdir -p out
-          gh run download "${{ steps.find.outputs.run_id }}" --repo "$GITHUB_REPOSITORY" -n nour-os-iso -D out
-          ls -lh out
-
-      - name: Release tag
+      - name: Which release
         id: tag
         run: |
-          if [ -z "$TAG" ]; then
-            part=$(ls out/*.iso.part00 | head -1)
-            v=$(basename "$part" | sed -n 's/^nour-os-\(.*\)-amd64\.iso\.part00$/\1/p')
-            [ -n "$v" ] || { echo "::error::Cannot tell the version from $part; give the tag by hand."; exit 1; }
-            TAG="v$v"
+          # No build chosen: the latest release. If it exists, only its setup EXE is rebuilt.
+          if [ -z "$TAG" ] && [ -z "$RUN_ID" ]; then
+            TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          fi
+          exists=false
+          if [ -n "$TAG" ] && gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" >/dev/null 2>&1; then exists=true; fi
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          if [ "$exists" = true ]; then
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS -D out
+            echo "Release $TAG exists: rebuilding its NourOS-Setup.exe only"
+          else
+            if [ -z "$RUN_ID" ]; then
+              RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=nour-os-iso&per_page=50" \
+                --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id')
+            fi
+            [ -n "$RUN_ID" ] && [ "$RUN_ID" != null ] || { echo "::error::No build with a nour-os-iso artifact was found (artifacts are kept 14 days). Build again first."; exit 1; }
+            echo "Build run: $RUN_ID"
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n nour-os-iso -D out
+            if [ -z "$TAG" ]; then
+              part=$(ls out/*.iso.part00 | head -1)
+              v=$(basename "$part" | sed -n 's/^nour-os-\(.*\)-amd64\.iso\.part00$/\1/p')
+              [ -n "$v" ] || { echo "::error::Cannot tell the version from $part; give the tag by hand."; exit 1; }
+              TAG="v$v"
+            fi
           fi
           echo "Tag: $TAG"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Build NourOS-Setup.exe
         env:
