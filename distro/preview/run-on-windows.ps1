@@ -31,8 +31,7 @@ $Folder = [IO.Path]::GetFullPath($Folder)   # normalizes "D:\Nour\." from the EX
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
 $Folder = (Resolve-Path $Folder).Path
 Say "Folder: $Folder"
-$freeGB = [math]::Round((Get-PSDrive ((Resolve-Path $Folder).Drive.Name)).Free / 1GB)
-if ($freeGB -lt 50) { throw "Need about 50 GB free on the drive of $Folder (free: $freeGB GB)" }
+function Get-FreeGB { [math]::Round((Get-PSDrive ((Resolve-Path $Folder).Drive.Name)).Free / 1GB, 1) }
 
 # Find VBoxManage.exe. Works from 32-bit and 64-bit PowerShell, and right after a fresh install.
 function Find-VBoxManage {
@@ -73,6 +72,36 @@ Say "Release: $($release.tag_name)"
 $parts = $release.assets | Where-Object { $_.name -match '\.iso\.part\d+$' } | Sort-Object name
 $sums = $release.assets | Where-Object { $_.name -eq "SHA256SUMS" }
 if (-not $parts -or -not $sums) { throw "This release has no ISO parts" }
+$isoName = ($parts[0].name -replace '\.part\d+$', '')
+
+# ---------------------------------------------------------------- an earlier version
+# A running Nour VM keeps the old ISO open and blocks attaching the new one: close it first.
+$running = (& $VBox list runningvms) -match [regex]::Escape("`"$VmName`"")
+if ($running) {
+  Say "The virtual machine '$VmName' is running. It must be closed to update it."
+  $ans = Read-Host "Close it now? Unsaved work inside it will be lost (y/n)"
+  if ($ans -notmatch '^(y|yes)$') { throw "Close '$VmName' in VirtualBox, then run this setup again" }
+  & $VBox controlvm $VmName acpipowerbutton | Out-Null
+  for ($i = 0; $i -lt 30 -and ((& $VBox list runningvms) -match [regex]::Escape("`"$VmName`"")); $i++) { Start-Sleep 2 }
+  if ((& $VBox list runningvms) -match [regex]::Escape("`"$VmName`"")) { & $VBox controlvm $VmName poweroff | Out-Null; Start-Sleep 3 }
+  Say "'$VmName' is closed."
+}
+# Files of earlier versions (ISO parts and joined ISOs) are no longer needed: free their space.
+$keep = @($parts.name) + $isoName
+Get-ChildItem -LiteralPath $Folder -File | Where-Object {
+  ($_.Name -match '^nour-os-.*\.iso(\.part\d+)?$') -and ($keep -notcontains $_.Name)
+} | ForEach-Object {
+  try { Remove-Item -LiteralPath $_.FullName -Force; Say "Removed the earlier version's file $($_.Name)" }
+  catch { Say "Could not remove $($_.Name) (in use?); continuing" }
+}
+
+# Space: only what is still missing (parts not yet downloaded, the joined ISO, room for the VM disk).
+$needBytes = 0
+foreach ($p in $parts) { if (-not (Test-Path (Join-Path $Folder $p.name))) { $needBytes += $p.size } }
+if (-not (Test-Path (Join-Path $Folder $isoName))) { $needBytes += ($parts | Measure-Object size -Sum).Sum }
+$needGB = [math]::Ceiling($needBytes / 1GB) + 10
+$freeGB = Get-FreeGB
+if ($freeGB -lt $needGB) { throw "Need about $needGB GB free on the drive of $Folder (free: $freeGB GB). Free some space or choose another folder." }
 
 Push-Location $Folder
 try {
@@ -91,7 +120,7 @@ try {
   }
 
   # ---------------------------------------------------------------- join and verify
-  $iso = ($parts[0].name -replace '\.part\d+$', '')
+  $iso = $isoName
   if (-not ((Test-Path $iso) -and ((Get-FileHash $iso -Algorithm SHA256).Hash.ToLower() -eq $expected[$iso]))) {
     Say "Joining parts into $iso"
     $out = [IO.File]::Create((Join-Path $Folder $iso))
@@ -130,6 +159,7 @@ if (-not $exists) {
 } else {
   Say "VM exists; attaching the new ISO"
   & $VBox storageattach $VmName --storagectl SATA --port 1 --device 0 --type dvddrive --medium $isoPath | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "VirtualBox could not attach the new ISO to '$VmName' (see the messages above)" }
 }
 & $VBox startvm $VmName --type gui | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "VirtualBox could not start the VM '$VmName' (see the messages above)" }
