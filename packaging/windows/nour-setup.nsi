@@ -1,5 +1,7 @@
 ; NourOS-Setup.exe: downloads Nour OS from GitHub, verifies it, and runs it in VirtualBox.
-; Build:  makensis -DVERSION=0.5.0 -DTAG=v0.5.0 -DOUTFILE=out/NourOS-Setup.exe packaging/windows/nour-setup.nsi
+; Build:  makensis -DVERSION=0.5.0 -DOUTFILE=out/NourOS-Setup.exe packaging/windows/nour-setup.nsi
+; Without -DTAG it installs (and later updates to) the latest release: running it again always brings
+; the newest Nour. -DTAG=v0.5.0 pins one release instead.
 Unicode true
 !ifndef VERSION
   !define VERSION "0.0.0"

@@ -69,7 +69,7 @@ jobs:
         run: |
           sudo apt-get install -y -qq nsis >/dev/null
           EXEVER="${TAG#v}"; [[ "$EXEVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || EXEVER=0.0.0
-          makensis -V2 -DVERSION="$EXEVER" -DTAG="$TAG" -DOUTFILE="$PWD/out/NourOS-Setup.exe" packaging/windows/nour-setup.nsi
+          makensis -V2 -DVERSION="$EXEVER" -DOUTFILE="$PWD/out/NourOS-Setup.exe" packaging/windows/nour-setup.nsi
 
       # Code signing through SignPath Foundation, see CODE_SIGNING_POLICY.md (skipped until set up)
       - name: Upload the unsigned setup for signing

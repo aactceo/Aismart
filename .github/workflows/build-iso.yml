@@ -148,7 +148,7 @@ jobs:
         run: |
           sudo apt-get install -y -qq nsis >/dev/null
           EXEVER="${TAG#v}"; [[ "$EXEVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || EXEVER=0.0.0
-          makensis -V2 -DVERSION="$EXEVER" -DTAG="$TAG" -DOUTFILE="$PWD/out/NourOS-Setup.exe" packaging/windows/nour-setup.nsi
+          makensis -V2 -DVERSION="$EXEVER" -DOUTFILE="$PWD/out/NourOS-Setup.exe" packaging/windows/nour-setup.nsi
 
       # Code signing through SignPath Foundation (free for open source), see CODE_SIGNING_POLICY.md.
       # Runs only once the repository variable SIGNPATH_ORGANIZATION_ID is set; until then the EXE
