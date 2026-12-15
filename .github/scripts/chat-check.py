@@ -2,13 +2,17 @@
 """Asks the local model the questions users actually ask, through Nour's own router (system prompt,
 echo check and retry), and writes the answers so they can be read. Fails if an answer is empty or
 only repeats the question."""
-import sys, time
+import re, sys, time
 
 from nour_ai.providers import LocalProvider
 from nour_ai.router import Router, is_echo
 
-QUESTIONS = ["من طورك ؟", "من أنت؟", "ما هو نظام نور؟", "مرحبا", "اكتب جملة ترحيب قصيرة لموظف جديد.",
-             "Who developed you?", "What can you help me with?"]
+# question -> words the answer must contain (any one of them)
+QUESTIONS = {"من طورك ؟": ["الطراونة"], "من أنت؟": ["نور"], "ما هو نظام نور؟": ["نور"], "مرحبا": [],
+             "اكتب جملة ترحيب قصيرة لموظف جديد.": [], "Who developed you?": ["Tarawneh"],
+             "What can you help me with?": []}
+ARABIC = re.compile("[\u0600-\u06FF]")
+LATIN = re.compile("[A-Za-z]")
 
 
 def main(model):
@@ -16,7 +20,7 @@ def main(model):
     local.warm()
     router = Router("prefer_local", local, [], lambda: False)
     rows, bad = [], 0
-    for q in QUESTIONS:
+    for q, must in QUESTIONS.items():
         t0 = time.monotonic(); first = None; text = ""; notes = []
         try:
             for ev in router.ask_stream([{"role": "user", "content": q}]):
@@ -28,6 +32,12 @@ def main(model):
         except Exception as e:  # noqa: BLE001
             notes.append(f"error: {e}")
         ok = bool(text.strip()) and not is_echo(text, q)
+        if must and not any(m in text for m in must):
+            ok = False; notes.append("missing " + "/".join(must))
+        letters = ARABIC if ARABIC.search(q) else LATIN
+        other = LATIN if letters is ARABIC else ARABIC
+        if len(other.findall(text)) > len(letters.findall(text)):
+            ok = False; notes.append("wrong language")
         bad += not ok
         rows.append(f"### {q}\n\n{'OK' if ok else 'FAIL'} — first word {first or 0:.1f}s, total {time.monotonic() - t0:.1f}s"
                     f"{' — ' + ', '.join(notes) if notes else ''}\n\n> " + text.strip().replace("\n", "\n> ") + "\n")

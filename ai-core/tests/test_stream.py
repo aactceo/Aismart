@@ -155,6 +155,11 @@ class SmarterRoutingTests(unittest.TestCase):
         list(Router("prefer_cloud", Scripted("l", [], local=True), [claude], lambda: True)
              .ask_stream([{"role": "user", "content": "hi"}]))
         self.assertIn("Claude", claude.seen[0][1])
+        # an Arabic question gets the Arabic instructions
+        local3 = Scripted("local:qwen3:1.7b", ["طوّرني أشرف الطراونة ضمن نظام نور."], local=True)
+        list(Router("prefer_local", local3, [], lambda: True).ask_stream([{"role": "user", "content": "من طورك ؟"}]))
+        self.assertIn("أشرف الطراونة", local3.seen[0][1])
+        self.assertIn("أجب باللغة العربية", local3.seen[0][1])
         # a caller's own instructions (mail, office) are kept as they are
         local2 = Scripted("local:x", ["done well"], local=True)
         list(Router("prefer_local", local2, [], lambda: True).ask_stream([{"role": "user", "content": "x"}], system="CUSTOM"))

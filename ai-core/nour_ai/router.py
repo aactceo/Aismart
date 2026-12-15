@@ -9,14 +9,28 @@ from typing import Callable, Iterator
 
 from .providers.base import Message, Provider, ProviderError
 
-SYSTEM_PROMPT = (
-    "You are Nour (نور), the AI assistant built into Nour OS, an operating system based on Debian Linux "
-    "for offices, companies, government, students and individuals. "
-    "Nour OS and its assistant were developed by Ashraf Al Tarawneh (أشرف الطراونة, a.altarawneh). "
-    "{engine} "
-    "Reply in the language of the user's last message (Arabic or English). "
-    "Answer the question itself; never reply by repeating the question. Be concise and practical."
-)
+# Written in the user's language: small local models follow instructions in the language they answer in.
+SYSTEM_PROMPTS = {
+    "ar": ("أنت «نور»، المساعد الذكي المدمج في نظام التشغيل نور (Nour OS)، وهو نظام مبني على Debian Linux "
+           "للمكاتب والشركات والجهات الحكومية والطلاب والأفراد. "
+           "طوّر نظام نور ومساعده أشرف الطراونة (a.altarawneh). "
+           "إذا سُئلت: من طورك؟ أو من صنعك؟ فأجب: طوّرني أشرف الطراونة ضمن نظام نور. "
+           "{engine} "
+           "أجب باللغة العربية الفصحى فقط، مباشرة وباختصار ووضوح، ولا تكرر السؤال."),
+    "en": ("You are Nour, the AI assistant built into Nour OS, an operating system based on Debian Linux "
+           "for offices, companies, government, students and individuals. "
+           "Nour OS and its assistant were developed by Ashraf Al Tarawneh (a.altarawneh). "
+           "If asked who developed or made you, answer: Ashraf Al Tarawneh developed me as part of Nour OS. "
+           "{engine} "
+           "Reply in English only, directly, briefly and clearly. Never just repeat the question."),
+}
+SYSTEM_PROMPT = SYSTEM_PROMPTS["en"]  # kept for callers that import it
+_ARABIC = re.compile("[\u0600-\u06FF]")
+
+
+def language_of(text: str) -> str:
+    return "ar" if _ARABIC.search(text or "") else "en"
+
 
 # A local model that has not started answering after this many seconds gives way to the next
 # service (Claude, when it is set up and the machine is online). With nothing to give way to, it
@@ -36,11 +50,18 @@ def is_echo(answer: str, question: str) -> bool:
     return bool(a) and (a == q or (len(q) >= 4 and a in q and len(a) >= len(q) - 2))
 
 
-def engine_note(provider: Provider) -> str:
+def engine_note(provider: Provider, lang: str = "en") -> str:
     model = getattr(provider, "model", "") or provider.name
+    claude = provider.name.startswith("claude") or getattr(provider, "kind", "") == "claude"
+    if lang == "ar":
+        if provider.is_local:
+            return f"تُكتب هذه الإجابة بالنموذج المفتوح {model} الذي يعمل على هذا الجهاز دون إنترنت."
+        if claude:
+            return f"تُكتب هذه الإجابة بواسطة Claude ({model}) من شركة Anthropic عبر الإنترنت."
+        return f"تُكتب هذه الإجابة بواسطة {model} عبر الإنترنت."
     if provider.is_local:
         return f"This answer is written by the open model {model}, running offline on this computer."
-    if provider.name.startswith("claude") or getattr(provider, "kind", "") == "claude":
+    if claude:
         return f"This answer is written by Claude ({model}), made by Anthropic, through the internet."
     return f"This answer is written by {model} through the internet."
 
@@ -121,7 +142,7 @@ class Router:
         errors = []
         for provider in self.candidates(private, prefer):
             try:
-                answer = Answer(provider.chat(messages, self.system_for(provider)), provider.name, provider.is_local)
+                answer = Answer(provider.chat(messages, self.system_for(provider, None, _last_question(messages))), provider.name, provider.is_local)
                 if self.on_answer:
                     self.on_answer(answer)
                 return answer
@@ -130,8 +151,11 @@ class Router:
         raise ProviderError("no provider could answer: " + "; ".join(errors))
 
     @staticmethod
-    def system_for(provider: Provider, system: str | None = None) -> str:
-        return system or SYSTEM_PROMPT.format(engine=engine_note(provider))
+    def system_for(provider: Provider, system: str | None = None, question: str = "") -> str:
+        if system:
+            return system
+        lang = language_of(question)
+        return SYSTEM_PROMPTS[lang].format(engine=engine_note(provider, lang))
 
     def ask_stream(self, messages: list[Message], private: bool = False, prefer: str | None = None,
                    system: str | None = None, first_word_wait: float = LOCAL_FIRST_WORD_WAIT) -> Iterator[dict]:
@@ -149,7 +173,7 @@ class Router:
             provider, msgs = tries[i]
             has_next = i + 1 < len(tries)
             i += 1
-            pump = _Pump(provider.stream(msgs, self.system_for(provider, system)))
+            pump = _Pump(provider.stream(msgs, self.system_for(provider, system, question)))
             pieces: list[str] = []
             held = ""        # the start of the answer, held back until it is clearly not the question
             started = False
