@@ -27,6 +27,23 @@ function Say($msg) { Write-Host $msg -ForegroundColor Cyan }
 # ---------------------------------------------------------------- requirements
 $ramGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 if ($ramGB -lt 12) { Say "Warning: $ramGB GB RAM; 16 GB recommended." ; $MemoryMB = [math]::Min($MemoryMB, 4096) }
+# Not in OneDrive: it would upload the 6 GB download (and the virtual disk) while it is written.
+function In-OneDrive($path) {
+  foreach ($od in @($env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial)) {
+    if ($od -and $path.StartsWith($od, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+  }
+  return $path -match '\\OneDrive( - [^\\]+)?\\'
+}
+if (In-OneDrive ([IO.Path]::GetFullPath($Folder))) {
+  if ($PSBoundParameters.ContainsKey('Folder')) {
+    Say "Warning: $Folder is inside OneDrive, which will try to upload these large files. A folder such as D:\Nour is better."
+  } else {
+    $drive = Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Name -ne $env:SystemDrive.TrimEnd(':') -and $_.Free -gt 20GB -and (Test-Path "$($_.Name):\") } |
+      Sort-Object Free -Descending | Select-Object -First 1
+    $Folder = if ($drive) { "$($drive.Name):\Nour" } else { Join-Path $env:SystemDrive "Nour" }
+    Say "Your Documents folder is in OneDrive; using $Folder instead."
+  }
+}
 $Folder = [IO.Path]::GetFullPath($Folder)   # normalizes "D:\Nour\." from the EXE
 New-Item -ItemType Directory -Force -Path $Folder | Out-Null
 $Folder = (Resolve-Path $Folder).Path
@@ -103,6 +120,22 @@ $needGB = [math]::Ceiling($needBytes / 1GB) + 10
 $freeGB = Get-FreeGB
 if ($freeGB -lt $needGB) { throw "Need about $needGB GB free on the drive of $Folder (free: $freeGB GB). Free some space or choose another folder." }
 
+# One part, resumed from where it stopped whenever the connection drops: a partial file is never thrown away.
+function Get-Part($p) {
+  for ($try = 1; $try -le 30; $try++) {
+    if ((Test-Path $p.name) -and (Get-Item $p.name).Length -gt $p.size) { Remove-Item $p.name }
+    if ((Test-Path $p.name) -and (Get-Item $p.name).Length -eq $p.size) { return }
+    curl.exe -L --fail -C - --retry 5 --retry-all-errors --retry-delay 10 --speed-limit 1024 --speed-time 120 `
+      -o $p.name $p.browser_download_url
+    $code = $LASTEXITCODE
+    if ($code -eq 0 -or ((Test-Path $p.name) -and (Get-Item $p.name).Length -eq $p.size)) { return }
+    $have = if (Test-Path $p.name) { [math]::Round((Get-Item $p.name).Length / 1MB) } else { 0 }
+    Say "Connection interrupted (curl $code) at $have of $([math]::Round($p.size / 1MB)) MB; resuming in 15 s (attempt $try of 30)..."
+    Start-Sleep -Seconds 15
+  }
+  throw "Could not download $($p.name). Check the internet connection and run again: it continues where it stopped."
+}
+
 Push-Location $Folder
 try {
   curl.exe -L --fail -s -o SHA256SUMS $sums.browser_download_url
@@ -113,9 +146,14 @@ try {
     $ok = (Test-Path $p.name) -and ((Get-FileHash $p.name -Algorithm SHA256).Hash.ToLower() -eq $expected[$p.name])
     if ($ok) { Say "Already downloaded: $($p.name)"; continue }
     Say "Downloading $($p.name) ($([math]::Round($p.size / 1MB)) MB)"
-    curl.exe -L --fail -C - --retry 5 -o $p.name $p.browser_download_url
+    Get-Part $p
     if ((Get-FileHash $p.name -Algorithm SHA256).Hash.ToLower() -ne $expected[$p.name]) {
-      Remove-Item $p.name; throw "Checksum mismatch for $($p.name); run again"
+      # Complete but damaged: only then is it downloaded again from the start.
+      Remove-Item $p.name; Say "$($p.name) was damaged in transit; downloading it again"
+      Get-Part $p
+      if ((Get-FileHash $p.name -Algorithm SHA256).Hash.ToLower() -ne $expected[$p.name]) {
+        Remove-Item $p.name; throw "Checksum mismatch for $($p.name); run again"
+      }
     }
   }
 
