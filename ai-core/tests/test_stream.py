@@ -83,13 +83,82 @@ class StreamTests(unittest.TestCase):
         SlowOllama.gap = 0
         r = Router("prefer_cloud", self.local, [Broken()], lambda: True)
         events = list(r.ask_stream([{"role": "user", "content": "hi"}]))
-        self.assertEqual(events[0], {"provider": "local:qwen3:1.7b", "local": True})
+        self.assertEqual(events[0], {"switch": "error", "from": "broken"})
+        self.assertEqual(events[1], {"provider": "local:qwen3:1.7b", "local": True})
         self.assertEqual("".join(e.get("text", "") for e in events), "".join(PIECES) * 4)
 
     def test_router_error_when_nobody_answers(self):
         r = Router("prefer_cloud", LocalProvider("http://127.0.0.1:9", "x"), [Broken()], lambda: True)
         with self.assertRaises(ProviderError):
             list(r.ask_stream([{"role": "user", "content": "hi"}]))
+
+
+class Scripted(Provider):
+    """Answers from a list, one answer per request, after an optional delay before the first word."""
+    def __init__(self, name, answers, delay=0.0, local=False):
+        self.name, self.answers, self.delay, self.is_local = name, list(answers), delay, local
+        self.model, self.seen = name, []
+
+    def chat(self, messages, system=None):
+        return "".join(self.stream(messages, system))
+
+    def stream(self, messages, system=None):
+        self.seen.append((messages, system))
+        time.sleep(self.delay)
+        text = self.answers.pop(0) if self.answers else "?"
+        for word in text.split(" "):
+            yield word + " "
+
+
+class SmarterRoutingTests(unittest.TestCase):
+    def test_echo_from_local_is_retried_with_a_nudge(self):
+        local = Scripted("local:qwen3:1.7b", ["من طورك؟", "طوّر نظام نور أشرف الطراونة."], local=True)
+        r = Router("prefer_local", local, [], lambda: True)
+        events = list(r.ask_stream([{"role": "user", "content": "من طورك ؟"}]))
+        text = "".join(e.get("text", "") for e in events)
+        self.assertIn("أشرف الطراونة", text)
+        self.assertNotIn("من طورك", text)
+        self.assertEqual(len(local.seen), 2)
+        self.assertIn("لا تكرر السؤال", local.seen[1][0][-1]["content"])
+
+    def test_echo_from_local_goes_to_claude_when_ready(self):
+        local = Scripted("local:qwen3:1.7b", ["من طورك؟"], local=True)
+        claude = Scripted("claude", ["طوّر نور أشرف الطراونة."])
+        r = Router("prefer_local", local, [claude], lambda: True)
+        events = list(r.ask_stream([{"role": "user", "content": "من طورك ؟"}]))
+        self.assertIn({"switch": "echo", "from": "local:qwen3:1.7b"}, events)
+        self.assertIn({"provider": "claude", "local": False}, events)
+
+    def test_slow_local_gives_way_to_claude(self):
+        local = Scripted("local:qwen3:1.7b", ["slow answer here"], delay=2.0, local=True)
+        claude = Scripted("claude", ["Fast answer from the cloud."])
+        r = Router("prefer_local", local, [claude], lambda: True)
+        t0 = time.monotonic()
+        events = list(r.ask_stream([{"role": "user", "content": "hello there"}], first_word_wait=0.3))
+        self.assertLess(time.monotonic() - t0, 1.5)
+        self.assertEqual(events[0], {"switch": "slow", "from": "local:qwen3:1.7b"})
+        self.assertIn("cloud", "".join(e.get("text", "") for e in events))
+
+    def test_slow_local_alone_is_waited_for(self):
+        local = Scripted("local:qwen3:1.7b", ["a slow but real answer"], delay=0.6, local=True)
+        r = Router("prefer_local", local, [], lambda: True)
+        events = list(r.ask_stream([{"role": "user", "content": "hello"}], first_word_wait=0.1))
+        self.assertIn("real answer", "".join(e.get("text", "") for e in events))
+
+    def test_system_prompt_knows_nour_and_the_engine(self):
+        local = Scripted("local:qwen3:1.7b", ["fine thanks"], local=True)
+        list(Router("prefer_local", local, [], lambda: True).ask_stream([{"role": "user", "content": "hi"}]))
+        system = local.seen[0][1]
+        self.assertIn("Ashraf Al Tarawneh", system)
+        self.assertIn("offline on this computer", system)
+        claude = Scripted("claude", ["ok"])
+        list(Router("prefer_cloud", Scripted("l", [], local=True), [claude], lambda: True)
+             .ask_stream([{"role": "user", "content": "hi"}]))
+        self.assertIn("Claude", claude.seen[0][1])
+        # a caller's own instructions (mail, office) are kept as they are
+        local2 = Scripted("local:x", ["done well"], local=True)
+        list(Router("prefer_local", local2, [], lambda: True).ask_stream([{"role": "user", "content": "x"}], system="CUSTOM"))
+        self.assertEqual(local2.seen[0][1], "CUSTOM")
 
 
 class DaemonStreamTests(unittest.TestCase):
@@ -118,8 +187,9 @@ class DaemonStreamTests(unittest.TestCase):
             rest = [json.loads(line) for line in r]
         total = time.monotonic() - t0
         self.assertEqual(first["provider"], "local:qwen3:1.7b")
-        self.assertEqual(second["text"], PIECES[0])
-        self.assertLess(t_first, 1.0)
+        # the first word equals the question, so it waits for one more piece before showing
+        self.assertTrue(second["text"].startswith(PIECES[0]))
+        self.assertLess(t_first, 1.5)
         self.assertGreater(total, 4.0)  # 20 pieces at 0.3 s
         self.assertEqual(rest[-1], {"done": True})
         status = json.loads(urllib.request.urlopen(self.url + "/status").read())

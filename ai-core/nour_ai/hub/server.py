@@ -40,7 +40,8 @@ class Hub:
 
     def __init__(self, cfg: config.Config, archive, router, profile_path: Path = assistant.PROFILE,
                  daemon_url: str | None = None, opener=None, out_dir: Path | None = None,
-                 locale_path: Path | None = PLASMA_LOCALE, mail=None, meet=None):
+                 locale_path: Path | None = PLASMA_LOCALE, mail=None, meet=None,
+                 key_checker=None, privileged=None):
         self.cfg = cfg
         self.archive = archive
         self.router = router
@@ -50,6 +51,8 @@ class Hub:
         self.out_dir = out_dir
         self.locale_path = locale_path
         self.lock = threading.Lock()  # one archive operation at a time
+        self.key_checker = key_checker or check_claude_key
+        self.privileged = privileged or run_cloud_setup
         self.created: set[str] = set()
         from ..mail.service import MailService
         from ..meet.service import MeetService
@@ -208,6 +211,33 @@ class Hub:
         subprocess.Popen(["pkexec", "/usr/local/bin/nour", "updates", "install"])
         return {"started": True}
 
+    def cloud_setup(self, body: dict) -> dict:
+        """Settings -> Claude: check the key with Anthropic, then save it for the whole machine."""
+        from ..cloudsetup import valid_key
+        svc = self._daemon("/status", timeout=3)
+        locked = set(svc.get("locked") or [])
+        if svc.get("force_private") or locked & {"ai", "cloud", "policy", "private"}:
+            return {"error": "locked", "_status": 403}
+        remove = bool(body.get("remove"))
+        key = "" if remove else str(body.get("key", "")).strip()
+        mode = "prefer_local" if remove else ("prefer_cloud" if body.get("prefer_cloud", True) else "prefer_local")
+        if not remove:
+            if not valid_key(key):
+                return {"error": "invalid_key_format", "_status": 400}
+            problem = self.key_checker(key)
+            if problem:
+                return {"error": problem, "_status": 400}
+        result = self.privileged({"key": key, "mode": mode})
+        if result.get("error"):
+            return {"error": result["error"], "_status": 500}
+        # The service restarts with the new key; wait (briefly) until it answers again.
+        for _ in range(30):
+            st = self._daemon("/status", timeout=2)
+            if not st.get("error"):
+                break
+            time.sleep(0.5)
+        return {"ok": True, "claude": not remove, "mode": mode}
+
     def open_path(self, body: dict) -> dict:
         p = Path(str(body.get("path", ""))).expanduser()
         try:
@@ -230,6 +260,43 @@ class Hub:
             subprocess.Popen(["xdg-open", str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def check_claude_key(key: str) -> str | None:
+    """None when the key works; otherwise a short reason the page can show."""
+    try:
+        import anthropic
+    except ImportError:
+        return "sdk_missing"
+    try:
+        anthropic.Anthropic(api_key=key, max_retries=1, timeout=20).models.list(limit=1)
+    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
+        return "invalid_key"
+    except anthropic.APIConnectionError:
+        return "no_internet"
+    except anthropic.APIStatusError as e:
+        return f"Claude API {e.status_code}"
+    return None
+
+
+CLOUD_SETUP = "/usr/libexec/nour/nour-cloud-setup"
+
+
+def run_cloud_setup(request: dict) -> dict:
+    """Runs the root helper through pkexec (polkit decides whether a password is needed)."""
+    if not shutil.which("pkexec") or not Path(CLOUD_SETUP).exists():
+        return {"error": "not_supported"}
+    try:
+        p = subprocess.run(["pkexec", CLOUD_SETUP], input=json.dumps(request), capture_output=True,
+                           text=True, timeout=180)
+    except subprocess.TimeoutExpired:
+        return {"error": "timeout"}
+    if p.returncode in (126, 127):
+        return {"error": "not_authorized"}
+    try:
+        return json.loads(p.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"error": (p.stderr or "failed").strip()[:200]}
+
+
 ROUTES = {
     ("GET", "/api/status"): lambda hub, body: hub.status(),
     ("GET", "/api/archive/recent"): lambda hub, body: hub.recent(),
@@ -244,6 +311,7 @@ ROUTES = {
     ("POST", "/api/updates/check"): lambda hub, body: hub.check_updates(),
     ("POST", "/api/updates/install"): lambda hub, body: hub.install_updates(),
     ("POST", "/api/open"): Hub.open_path,
+    ("POST", "/api/cloud/setup"): Hub.cloud_setup,
 }
 
 

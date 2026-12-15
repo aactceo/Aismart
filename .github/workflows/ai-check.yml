@@ -8,10 +8,24 @@ on:
         description: "Models to compare (space separated)"
         default: "qwen2.5:3b qwen3:1.7b qwen3:4b qwen2.5:1.5b"
   push:
-    paths: [".github/workflows/ai-check.yml", ".github/scripts/ai-bench.py", ".github/scripts/stt-check.py"]
+    paths: [".github/workflows/ai-check.yml", ".github/scripts/ai-bench.py", ".github/scripts/stt-check.py", ".github/scripts/chat-check.py", "ai-core/nour_ai/router.py"]
 permissions:
   contents: read
 jobs:
+  chat:
+    # The assistant as users meet it: Nour's router and system prompt with the shipped model.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Ollama and the model
+        run: curl -fsSL https://ollama.com/install.sh | sh && (ollama serve >/tmp/ollama.log 2>&1 &) && sleep 5 && ollama pull qwen3:1.7b >/dev/null
+      - name: Ask the questions users ask
+        run: |
+          pip install --quiet ./ai-core
+          python3 .github/scripts/chat-check.py qwen3:1.7b; rc=$?
+          cat chat-check.md >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
   models:
     runs-on: ubuntu-latest
     timeout-minutes: 60

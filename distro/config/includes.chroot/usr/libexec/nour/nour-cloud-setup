@@ -1,0 +1,5 @@
+#!/opt/nour/venv/bin/python3 -I
+# Turns Claude on or off for this machine; run by Nour's Settings through pkexec. See nour_ai/cloudsetup.py.
+from nour_ai.cloudsetup import main
+
+main()

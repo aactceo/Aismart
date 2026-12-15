@@ -247,6 +247,19 @@
             <h2 data-i18n="card_ai">الذكاء الاصطناعي</h2>
             <dl class="facts" id="ai-facts"></dl>
           </section>
+          <section class="panel" id="claude-panel">
+            <h2 data-i18n="claude_title">Claude — المساعد السحابي</h2>
+            <p class="muted" id="claude-state">…</p>
+            <form id="claude-form" autocomplete="off">
+              <label><span data-i18n="claude_key">مفتاح Claude API</span><input name="key" type="password" dir="ltr" spellcheck="false" placeholder="sk-ant-…"></label>
+              <label class="toggle"><input type="checkbox" name="prefer" checked><span data-i18n="claude_prefer">استخدم Claude أولاً عند الاتصال بالإنترنت</span></label>
+              <p class="muted small" data-i18n="claude_help">احصل على المفتاح من console.anthropic.com ثم API Keys. يُحفظ على هذا الجهاز فقط، ويمكنك إيقافه في أي وقت. الأسئلة المعلَّمة «خاص» تبقى على جهازك دائماً.</p>
+              <div class="row">
+                <button class="btn primary" type="submit" data-i18n="claude_enable">تفعيل Claude</button>
+                <button class="btn hidden" type="button" id="claude-off" data-i18n="claude_disable">إيقاف Claude</button>
+              </div>
+            </form>
+          </section>
           <section class="panel">
             <h2 data-i18n="about">حول نور</h2>
             <dl class="facts" id="about-facts"></dl>

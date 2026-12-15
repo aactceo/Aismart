@@ -29,6 +29,7 @@ async function api(path, body) {
 function friendlyError(e) {
   if (e === "service_unavailable") return t("err_service");
   if (/no provider could answer|cannot reach/.test(e)) return t("err_no_model");
+  if (/^[a-z_]+$/.test(e) && t(`err_${e}`) !== `err_${e}`) return t(`err_${e}`);
   return e;
 }
 
@@ -111,6 +112,7 @@ function renderStatus(s) {
 
   renderUpdates(s.updates || {});
   renderFacts(svc, s.mode);
+  renderClaude(svc);
   renderAbout(s);
   renderManaged(svc);
   fillProfile(s.profile || {});
@@ -150,6 +152,36 @@ function renderFacts(svc, mode) {
   ];
   for (const [k, v] of rows) dl.append(h("dt", {}, t(k)), h("dd", {}, v));
 }
+
+// Settings -> Claude: turn the cloud assistant on with the user's own key, or off.
+function renderClaude(svc) {
+  const c = (svc.cloud || []).find(x => x.name === "claude");
+  const locked = !!svc.force_private || (svc.locked || []).some(k => ["ai", "cloud", "policy", "private"].includes(k));
+  const on = !!(c && c.ready);
+  $("#claude-state").textContent = locked ? t("err_locked")
+    : on ? (svc.online ? t("claude_on", { m: t(svc.mode === "prefer_cloud" ? "claude_mode_cloud" : "claude_mode_local") }) : t("claude_offline"))
+    : t("claude_off");
+  $$("#claude-form input, #claude-form button").forEach(x => (x.disabled = locked));
+  $("#claude-off").classList.toggle("hidden", !on);
+  $("#claude-form").elements.prefer.checked = on ? svc.mode === "prefer_cloud" : true;
+}
+$("#claude-form").addEventListener("submit", e => {
+  e.preventDefault();
+  const f = e.target;
+  const key = f.elements.key.value.trim();
+  if (!key) { f.elements.key.focus(); return; }
+  busy(e.submitter, async () => {
+    await api("/api/cloud/setup", { key, prefer_cloud: f.elements.prefer.checked });
+    f.elements.key.value = "";
+    toast(t("claude_saved"));
+    await refreshStatus();
+  });
+});
+$("#claude-off").addEventListener("click", e => busy(e.currentTarget, async () => {
+  await api("/api/cloud/setup", { remove: true });
+  toast(t("claude_stopped"));
+  await refreshStatus();
+}));
 
 function renderAbout(status) {
   $("#about-facts").replaceChildren(
@@ -276,9 +308,16 @@ async function sendChat(text) {
   // If the first words take a while, say why instead of looking frozen.
   const started = Date.now();
   const loaded = (lastStatus && lastStatus.service && lastStatus.service.local_loaded) !== false;
+  const cloudReady = ((lastStatus && lastStatus.service && lastStatus.service.cloud) || []).some(c => c.ready);
+  let switched = null, hint = null;
   const tick = setInterval(() => {
     const s = Math.round((Date.now() - started) / 1000);
-    status.lastChild.textContent = s < 6 ? t("thinking") : t(loaded ? "still_thinking" : "loading_model", { s });
+    status.lastChild.textContent = switched || (s < 6 ? t("thinking") : t(loaded ? "still_thinking" : "loading_model", { s }));
+    if (s >= 40 && !cloudReady && !hint && !$("#chat-private").checked) {
+      hint = h("div", { class: "via attn" }, t("slow_hint"), " ",
+        h("button", { class: "btn small", type: "button", onclick: () => show("settings") }, t("open_settings")));
+      bubble.append(hint);
+    }
   }, 1000);
 
   chatAbort = new AbortController();
@@ -287,9 +326,10 @@ async function sendChat(text) {
   try {
     await streamApi("/api/chat/stream", { messages: history, private: $("#chat-private").checked }, ev => {
       if (ev.error) { failed = friendlyError(ev.error); return; }
+      if (ev.switch) { switched = t(`switch_${ev.switch}`, { p: "Claude" }); status.lastChild.textContent = switched; return; }
       if (ev.provider) via = ev;
       if (ev.text) {
-        if (!text_) { status.remove(); bubble.classList.remove("pending"); bubble.classList.add("writing"); }
+        if (!text_) { status.remove(); if (hint) hint.remove(); bubble.classList.remove("pending"); bubble.classList.add("writing"); }
         text_ += ev.text;
         body.textContent = text_;
         bubble.scrollIntoView({ block: "end" });
@@ -307,7 +347,7 @@ async function sendChat(text) {
   if (text_) {
     history.push({ role: "assistant", content: text_ });
     if (failed) bubble.append(h("span", { class: "via attn" }, failed));
-    else if (via) bubble.append(h("span", { class: "via" }, via.local ? t("answered_local") : t("answered_via", { p: via.provider })));
+    else if (via) bubble.append(h("span", { class: "via" }, via.local ? t("answered_local") : t("answered_via", { p: via.provider === "claude" ? "Claude" : via.provider })));
   } else {
     history.pop();
     bubble.classList.add("failed");

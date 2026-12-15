@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Nour OS</vendor>
+  <action id="org.nour.cloud-setup">
+    <description>Turn the Claude cloud assistant on or off</description>
+    <description xml:lang="ar">تفعيل مساعد Claude السحابي أو إيقافه</description>
+    <message>Authentication is required to change the cloud assistant settings</message>
+    <message xml:lang="ar">يلزم التحقق من هويتك لتغيير إعدادات المساعد السحابي</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/nour/nour-cloud-setup</annotate>
+  </action>
+</policyconfig>
